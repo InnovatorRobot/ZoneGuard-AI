@@ -1,0 +1,2 @@
+# ONNX Runtime is not built for ThreadSanitizer, so its own locking is invisible.
+race:libonnxruntime

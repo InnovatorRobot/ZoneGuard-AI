@@ -132,6 +132,9 @@ The tests use tiny stand-in models from `tests/data`, so they need no real
 weights. They check the logic, not detection accuracy. GoogleTest is downloaded
 if it is not installed.
 
+GitHub Actions runs these tests on every push with Qt 5 and Qt 6, plus memory and
+thread checks, clang-tidy and Python lint (`.github/workflows/ci.yml`).
+
 ### Troubleshooting
 
 - **"Fall detection is unavailable"**: the app needs `detector.onnx`, `pose.onnx`

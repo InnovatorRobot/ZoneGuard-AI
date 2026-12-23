@@ -204,11 +204,7 @@ void Track::update(KalmanFilter const& kf, TrackInput const& detection)
 
 void Track::markMissed()
 {
-    if (state_ == TrackState::Tentative)
-    {
-        state_ = TrackState::Deleted;
-    }
-    else if (time_since_detection_ > max_age_)
+    if (state_ == TrackState::Tentative || time_since_detection_ > max_age_)
     {
         state_ = TrackState::Deleted;
     }

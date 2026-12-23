@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+# Every push is checked. The pull_request event is only needed for forks, so
+# each job skips it for branches of this repository to avoid running twice.
+jobs:
+  build:
+    name: Build and test (${{ matrix.name }})
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Qt 6
+            qt: qt6-base-dev
+            type: Release
+            flags: -Wall -Wextra -Werror
+            run: ctest
+          - name: Qt 5
+            qt: qtbase5-dev
+            type: Release
+            flags: -Wall -Wextra -Werror
+            run: ctest
+          - name: memory checks
+            qt: qt6-base-dev
+            type: RelWithDebInfo
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+            run: ctest
+          - name: thread checks
+            qt: qt6-base-dev
+            type: RelWithDebInfo
+            flags: -fsanitize=thread
+            # Fixed addresses, which ThreadSanitizer needs on recent kernels.
+            # Qt is not built for ThreadSanitizer, so only the core is checked.
+            run: setarch -R ctest -E ui_tests
+    env:
+      LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/lsan.supp
+      TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/tsan.supp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies
+        # Package mirrors are sometimes very slow; fail early instead of hanging.
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends ${{ matrix.qt }} libopencv-dev
+      - name: Configure
+        run: >
+          cmake -S . -B build -DZONEGUARD_BUILD_TESTS=ON
+          -DCMAKE_BUILD_TYPE=${{ matrix.type }} "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}"
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+      - name: Test
+        run: ${{ matrix.run }} --test-dir build --output-on-failure --no-tests=error
+
+  lint:
+    name: Static checks
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python lint and format
+        run: |
+          pipx install ruff==0.16.9
+          ruff check tools tests
+          ruff format --check tools tests
+      - name: Install dependencies
+        # Package mirrors are sometimes very slow; fail early instead of hanging.
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends qt6-base-dev libopencv-dev clang-tidy
+      - name: clang-tidy
+        run: |
+          cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          # Generates the Qt moc files that the sources include.
+          cmake --build build --target zoneguard_ui_autogen
+          git ls-files 'src/core/*.cpp' 'src/vision/*.cpp' | xargs -P"$(nproc)" -n1 \
+            clang-tidy -p build --quiet --warnings-as-errors='*' \
+            --checks='-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions'

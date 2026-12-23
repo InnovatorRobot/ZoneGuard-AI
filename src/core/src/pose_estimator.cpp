@@ -173,8 +173,7 @@ PoseKeypoint PoseEstimator::transformBoxInvert(float x,
                                                float y,
                                                float score,
                                                CropRegion const& cropRegion,
-                                               std::int64_t heatmapHeight,
-                                               std::int64_t heatmapWidth) const
+                                               std::int64_t heatmapHeight) const
 {
     if (score <= 0.0F)
     {
@@ -250,11 +249,13 @@ Pose PoseEstimator::decodeOne(float const* heatmaps,
             continue;
         }
 
-        float const x{static_cast<float>(argmax % static_cast<std::size_t>(heatmapWidth))};
-        float const y{static_cast<float>(argmax / static_cast<std::size_t>(heatmapWidth))};
+        std::size_t const column{argmax % static_cast<std::size_t>(heatmapWidth)};
+        std::size_t const row{argmax / static_cast<std::size_t>(heatmapWidth)};
+        float const x{static_cast<float>(column)};
+        float const y{static_cast<float>(row)};
 
         PoseKeypoint const keypoint{
-            transformBoxInvert(x, y, maxValue, cropRegion, heatmapHeight, heatmapWidth)};
+            transformBoxInvert(x, y, maxValue, cropRegion, heatmapHeight)};
         scoreSum += keypoint.score;
         pose.keypoints.push_back(keypoint);
     }

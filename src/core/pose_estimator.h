@@ -76,8 +76,7 @@ class PoseEstimator
                                     float y,
                                     float score,
                                     CropRegion const& cropRegion,
-                                    std::int64_t heatmapHeight,
-                                    std::int64_t heatmapWidth) const;
+                                    std::int64_t heatmapHeight) const;
 
     Ort::Env env_;
     Ort::SessionOptions session_options_;
