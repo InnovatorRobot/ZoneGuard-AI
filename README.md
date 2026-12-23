@@ -30,6 +30,9 @@ Camera / Video / RTSP
   Action recognizer (Two-Stream ST-GCN)        → 7 actions incl. "Fall Down"
         │
         ▼
+  Fall confirmation (5 of the last 8 predictions)
+        │
+        ▼
   Zone check + Alerts + Qt overlay
 ```
 
@@ -46,6 +49,7 @@ ZoneGuard-AI/
 │   │   ├── kalman_filter.* # constant-velocity Kalman filter (xyah state)
 │   │   ├── tracker.*       # Kalman + IoU matching-cascade tracker
 │   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer
+│   │   ├── fall_filter.*  # confirms a fall over several predictions
 │   │   ├── zone.*          # monitoring zones (ROI) + containment checks
 │   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
 │   │   ├── pipeline.*      # threaded processing pipeline
@@ -100,6 +104,13 @@ Enter a **source** in the toolbar:
 - stream URL: `rtsp://...` or `http://...`
 
 Then press **Start**.
+
+### Fall confirmation
+
+One prediction is not enough to alert. By default 5 of a person's last 8
+predictions must be "Fall Down" or "Lying Down". The number of frames and the
+minimum scores can be changed under **Settings**. Scores for real falls can be
+very low (often 7-30 % in the demo clip), so raise the minimum with care.
 
 ### Zones
 

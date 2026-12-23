@@ -104,6 +104,22 @@ TEST_F(PipelineTest, FallAlertsOnTheFullFrameByDefault)
     EXPECT_TRUE(problems().empty());
 }
 
+// The action model needs 30 poses, so 60 frames give 30 fall predictions.
+TEST_F(PipelineTest, FallMustLastSeveralFrames)
+{
+    start("clean");
+    EXPECT_EQ(feed(true, 60)["Full frame"], 26);
+}
+
+TEST_F(PipelineTest, FallSettingsAreApplied)
+{
+    pipeline_.setFallSettings({0.05F, 0.05F, 1});
+    start("clean");
+    EXPECT_EQ(feed(true, 60)["Full frame"], 30);
+    pipeline_.setFallSettings({0.95F, 0.95F, 1});  // the stand-in model says 90 %
+    EXPECT_TRUE(feed(true, 40).empty());
+}
+
 TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
 {
     start("clean");

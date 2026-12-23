@@ -5,6 +5,7 @@
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QPushButton>
+#include <QSpinBox>
 #include <gtest/gtest.h>
 
 namespace
@@ -51,6 +52,7 @@ TEST(MainWindow, CanStartWithAllModels)
     EXPECT_FALSE(window.findChild<QLabel*>("problemBanner")->isVisible());
     EXPECT_TRUE(button(window, "Start")->isEnabled());
     EXPECT_TRUE(window.findChild<QLabel*>("zoneHint")->text().contains("full frame"));
+    EXPECT_EQ(window.findChild<QSpinBox*>("confirmFrames")->value(), 5);
 }
 }  // namespace
 

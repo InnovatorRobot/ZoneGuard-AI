@@ -63,6 +63,7 @@ add_library(zoneguard_core STATIC
     src/core/kalman_filter.h
     src/core/tracker.h
     src/core/action_recognizer.h
+    src/core/fall_filter.h
     src/core/zone.h
     src/core/notification.h
     src/core/pipeline.h
@@ -71,6 +72,7 @@ add_library(zoneguard_core STATIC
     src/core/src/kalman_filter.cpp
     src/core/src/tracker.cpp
     src/core/src/action_recognizer.cpp
+    src/core/src/fall_filter.cpp
     src/core/src/zone.cpp
     src/core/src/notification.cpp
     src/core/src/pipeline.cpp

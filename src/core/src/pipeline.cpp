@@ -369,6 +369,12 @@ void Pipeline::setZones(std::vector<Zone> zones)
     zone_monitor_.setZones(std::move(zones));
 }
 
+void Pipeline::setFallSettings(FallSettings const& settings)
+{
+    std::lock_guard<std::mutex> lock{zones_mutex_};
+    fall_settings_ = settings;
+}
+
 std::vector<Zone> Pipeline::zones() const
 {
     std::lock_guard<std::mutex> lock{zones_mutex_};
@@ -497,11 +503,14 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
     numDetections = 0;
     inferenceMs   = 0.0;
 
-    // Snapshot the monitoring zones once so the worker evaluates them lock-free.
+    // Snapshot the zones and fall settings once so the worker evaluates them
+    // lock-free.
     ZoneMonitor monitor{};
+    FallSettings fallSettings{};
     {
         std::lock_guard<std::mutex> lock{zones_mutex_};
-        monitor = zone_monitor_;
+        monitor      = zone_monitor_;
+        fallSettings = fall_settings_;
     }
 
     if (detector_loaded_)
@@ -601,6 +610,13 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
 
             tracker_.update(trackInputs);
 
+            std::vector<std::int32_t> activeTrackIds{};
+            for (Track const& track : tracker_.tracks())
+            {
+                activeTrackIds.push_back(track.id());
+            }
+            fall_filter_.keepOnly(activeTrackIds);
+
             for (Track const& track : tracker_.tracks())
             {
                 if (!track.isConfirmed() || track.timeSinceUpdate() > 0)
@@ -614,9 +630,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                 // per-track action label (default "pending..").
                 std::string actionLabel{"pending.."};
                 cv::Scalar actionColor{0, 255, 0};
-                std::string fallAction{};
-                float fallConfidence{0.0F};
-                bool isFall{false};
+                FallFilter::Status fall{};
                 if (action_loaded_ &&
                     static_cast<std::int32_t>(track.keypointsList().size()) ==
                         action_recognizer_.timeSteps())
@@ -638,28 +652,27 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                                                  action.confidence * 100.0F);
                         if (action.name == "Fall Down")
                         {
-                            actionColor    = cv::Scalar(255, 0, 0);
-                            isFall         = true;
-                            fallAction     = action.name;
-                            fallConfidence = action.confidence;
+                            actionColor = cv::Scalar(255, 0, 0);
                         }
                         else if (action.name == "Lying Down")
                         {
-                            actionColor    = cv::Scalar(255, 200, 0);
-                            isFall         = true;
-                            fallAction     = action.name;
-                            fallConfidence = action.confidence;
+                            actionColor = cv::Scalar(255, 200, 0);
                         }
+                        // One prediction is too noisy to act on by itself.
+                        fall = fall_filter_.update(track.id(),
+                                                   action.name,
+                                                   action.confidence,
+                                                   fallSettings);
                     }
                 }
 
-                // A fall inside an enabled monitoring zone raises an alert. Use
+                // A confirmed fall inside an enabled monitoring zone raises an alert. Use
                 // the box center: a fallen body is horizontal, so its bottom
                 // edge is a poor proxy for where the person actually is.
                 cv::Point2f const bodyPoint{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F};
                 std::vector<std::string> const areas{
                     monitor.monitoredAreasAt(bodyPoint, bgr.size())};
-                bool const isAlert{isFall && !areas.empty()};
+                bool const isAlert{fall.state == FallState::Fallen && !areas.empty()};
 
                 cv::Scalar const boxColor{isAlert ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0)};
                 cv::rectangle(
@@ -697,8 +710,8 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                     // Raise a (debounced) notification for every zone the fall is in.
                     Alert alert{};
                     alert.trackId     = track.id();
-                    alert.action      = fallAction;
-                    alert.confidence  = fallConfidence;
+                    alert.action      = fall.action;
+                    alert.confidence  = fall.confidence;
                     alert.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                             std::chrono::system_clock::now().time_since_epoch())
                                             .count();
