@@ -42,6 +42,9 @@ class PoseEstimator
     /** Returns one pose per detection (empty pose when decode is unavailable). */
     Poses estimate(cv::Mat const& bgr, Detections const& detections);
 
+    /** True when the last call failed inside the model (not just "found nobody"). */
+    bool lastRunFailed() const { return last_run_failed_; }
+
     void setInputShape(std::int32_t inputHeight, std::int32_t inputWidth)
     {
         input_height_ = inputHeight;
@@ -79,6 +82,7 @@ class PoseEstimator
     Ort::Env env_;
     Ort::SessionOptions session_options_;
     std::unique_ptr<Ort::Session> session_;
+    bool last_run_failed_{false};
 
     std::string input_name_;
     std::string output_name_;

@@ -1,0 +1,33 @@
+find_package(GTest QUIET)
+if(NOT GTest_FOUND)
+    include(FetchContent)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(googletest
+        URL "https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz"
+    )
+    FetchContent_MakeAvailable(googletest)
+endif()
+include(GoogleTest)
+
+add_executable(core_tests
+    zone_test.cpp
+    tracker_test.cpp
+    pipeline_test.cpp
+)
+target_compile_definitions(core_tests PRIVATE
+    ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(core_tests PRIVATE zoneguard_core GTest::gtest_main)
+
+add_executable(ui_tests main_window_test.cpp)
+target_compile_definitions(ui_tests PRIVATE
+    ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(ui_tests PRIVATE zoneguard_ui GTest::gtest)
+
+set_target_properties(core_tests ui_tests PROPERTIES BUILD_RPATH "${ORT_ROOT}/lib")
+
+gtest_discover_tests(core_tests)
+# Registered as one test: discovery would start Qt without a display.
+add_test(NAME ui_tests COMMAND ui_tests)
+set_tests_properties(ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

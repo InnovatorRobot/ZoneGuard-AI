@@ -14,6 +14,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QStringList>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <opencv2/opencv.hpp>
@@ -90,7 +91,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     // --- Video display ---
     video_ = std::make_unique<VideoWidget>();
 
+    problem_banner_ = new QLabel(central_widget);
+    problem_banner_->setObjectName(QStringLiteral("problemBanner"));
+    problem_banner_->setTextFormat(Qt::PlainText);
+    problem_banner_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    problem_banner_->setWordWrap(true);
+    problem_banner_->setStyleSheet(
+        QStringLiteral("background-color: #b00020; color: white; padding: 8px;"));
+    problem_banner_->hide();
+
     main_layout->addLayout(controls_layout);
+    main_layout->addWidget(problem_banner_);
     main_layout->addWidget(video_.get(), /*stretch=*/1);
     setCentralWidget(central_widget);
 
@@ -113,6 +124,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     zone_buttons->addWidget(finish_zone_button_);
     zone_buttons->addWidget(cancel_zone_button_);
     zone_buttons->addWidget(delete_zone_button_);
+    zone_hint_label_ = new QLabel(zones_group);
+    zone_hint_label_->setObjectName(QStringLiteral("zoneHint"));
+    zone_hint_label_->setWordWrap(true);
+    zones_group_layout->addWidget(zone_hint_label_);
     zones_group_layout->addWidget(zone_list_);
     zones_group_layout->addLayout(zone_buttons);
 
@@ -146,13 +161,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
     // --- Processing pipeline (own worker thread) ---
     pipeline_ = std::make_unique<Pipeline>();
-    if (pipeline_->loadModels(resolveModelsDir().toStdString()))
+    models_ready_ = pipeline_->loadModels(resolveModelsDir().toStdString());
+    if (models_ready_)
     {
         status_label_->setText(tr("Models loaded"));
     }
     else
     {
-        status_label_->setText(tr("Warning: detector/pose model not fully loaded (degraded)"));
+        QStringList missing{};
+        for (std::string const& path : pipeline_->missingModels())
+        {
+            missing << QString::fromStdString(path);
+        }
+        problem_banner_->setText(
+            tr("Fall detection is unavailable. These models could not be loaded:\n%1\n"
+               "Add the files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
+                .arg(missing.join(QLatin1Char('\n'))));
+        problem_banner_->show();
+        start_stop_button_->setEnabled(false);
+        status_label_->setText(tr("Not monitoring: models missing"));
     }
 
     pipeline_->setFrameCallback([this](cv::Mat const& bgrFrame) {
@@ -176,6 +203,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             this,
             [this, zoneName, action, trackId] { onAlert(zoneName, action, trackId); },
             Qt::QueuedConnection);
+    });
+    pipeline_->setHealthCallback([this](std::string const& problem) {
+        QString const text{QString::fromStdString(problem)};
+        QMetaObject::invokeMethod(this, [this, text] { onHealth(text); }, Qt::QueuedConnection);
     });
     pipeline_->start();
 
@@ -212,7 +243,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         finish_zone_button_->setEnabled(editing_zones_ && count >= 3);
     });
 
-    // Seed the editor from the pipeline's default zones.
+    // Seed the editor from the pipeline (no zones = full frame).
     zones_ = pipeline_->zones();
     refreshZoneList();
     setEditingZones(false);
@@ -234,6 +265,12 @@ MainWindow::~MainWindow()
 
 void MainWindow::onStartStop()
 {
+    // Enter in the source field also lands here, so check the models again.
+    if (!models_ready_)
+    {
+        return;
+    }
+
     if (running_)
     {
         source_->stop();
@@ -299,10 +336,21 @@ void MainWindow::onFps(double fps)
 
 void MainWindow::onStats(std::int32_t numDetections, double inferenceMs)
 {
-    if (running_)
+    if (running_ && healthy_)
     {
         status_label_->setText(
             tr("Running - %1 person(s), %2 ms").arg(numDetections).arg(inferenceMs, 0, 'f', 1));
+    }
+}
+
+void MainWindow::onHealth(QString const& problem)
+{
+    healthy_ = problem.isEmpty();
+    problem_banner_->setVisible(!healthy_);
+    if (!healthy_)
+    {
+        problem_banner_->setText(tr("Fall detection is not working. %1.").arg(problem));
+        status_label_->setText(tr("Not monitoring: %1").arg(problem));
     }
 }
 
@@ -386,6 +434,7 @@ void MainWindow::onZoneItemChanged(QListWidgetItem* item)
     {
         zones_[static_cast<std::size_t>(row)].enabled = enabled;
         pipeline_->setZones(zones_);
+        updateZoneHint();
     }
 }
 
@@ -427,6 +476,27 @@ void MainWindow::refreshZoneList()
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(zone.enabled ? Qt::Checked : Qt::Unchecked);
     }
+    updateZoneHint();
+}
+
+void MainWindow::updateZoneHint()
+{
+    if (zones_.empty())
+    {
+        zone_hint_label_->setText(tr("No zones: the full frame is monitored"));
+        return;
+    }
+
+    int enabledCount{0};
+    for (Core::Zone const& zone : zones_)
+    {
+        enabledCount += zone.enabled ? 1 : 0;
+    }
+    zone_hint_label_->setText(enabledCount == 0
+                                  ? tr("All zones are off: no alerts will be raised")
+                                  : tr("Only enabled zones are monitored (%1 of %2)")
+                                        .arg(enabledCount)
+                                        .arg(static_cast<int>(zones_.size())));
 }
 
 }  // namespace UI

@@ -101,6 +101,11 @@ Enter a **source** in the toolbar:
 
 Then press **Start**.
 
+### Zones
+
+With no zones, the full frame is monitored. Once you draw a zone, only enabled
+zones raise alerts. A fall inside overlapping zones is reported for each of them.
+
 ### Optional: override models directory at runtime
 
 ```bash
@@ -115,7 +120,24 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
+### Tests
+
+```bash
+cmake -S . -B build -DZONEGUARD_BUILD_TESTS=ON
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+The tests use tiny stand-in models from `tests/data`, so they need no real
+weights. They check the logic, not detection accuracy. GoogleTest is downloaded
+if it is not installed.
+
 ### Troubleshooting
+
+- **"Fall detection is unavailable"**: the app needs `detector.onnx`, `pose.onnx`
+  and `action.onnx`. They are not included in this repository yet (see issue #1);
+  export them with the scripts in `tools/export`. Start stays disabled until all
+  three load.
 
 - If `cmake --build` fails, include the build directory explicitly:
 

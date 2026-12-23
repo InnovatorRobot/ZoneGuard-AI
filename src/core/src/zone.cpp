@@ -36,11 +36,12 @@ void ZoneMonitor::setZones(std::vector<Zone> zones)
     zones_ = std::move(zones);
 }
 
-std::int32_t ZoneMonitor::zoneAt(cv::Point2f pixelPoint, cv::Size frameSize) const
+std::vector<std::size_t> ZoneMonitor::zonesAt(cv::Point2f pixelPoint, cv::Size frameSize) const
 {
+    std::vector<std::size_t> matches{};
     if (frameSize.width <= 0 || frameSize.height <= 0)
     {
-        return -1;
+        return matches;
     }
 
     cv::Point2f const normalizedPoint{pixelPoint.x / static_cast<float>(frameSize.width),
@@ -50,10 +51,26 @@ std::int32_t ZoneMonitor::zoneAt(cv::Point2f pixelPoint, cv::Size frameSize) con
     {
         if (zones_[i].enabled && zones_[i].containsNormalized(normalizedPoint))
         {
-            return static_cast<std::int32_t>(i);
+            matches.push_back(i);
         }
     }
-    return -1;
+    return matches;
+}
+
+std::vector<std::string> ZoneMonitor::monitoredAreasAt(cv::Point2f pixelPoint,
+                                                       cv::Size frameSize) const
+{
+    if (zones_.empty())
+    {
+        return {kFullFrameName};
+    }
+
+    std::vector<std::string> names{};
+    for (std::size_t const index : zonesAt(pixelPoint, frameSize))
+    {
+        names.push_back(zones_[index].name);
+    }
+    return names;
 }
 
 }  // namespace Core

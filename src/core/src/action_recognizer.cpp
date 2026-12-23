@@ -200,11 +200,13 @@ ActionRecognizer::Result ActionRecognizer::predict(std::deque<Pose> const& keypo
     catch (Ort::Exception const& error)
     {
         std::cerr << "[ActionRecognizer] Inference failed: " << error.what() << std::endl;
+        result.failed = true;
         return result;
     }
 
     if (outputs.empty())
     {
+        result.failed = true;
         return result;
     }
 
@@ -217,6 +219,7 @@ ActionRecognizer::Result ActionRecognizer::predict(std::deque<Pose> const& keypo
     }
     if (classCount <= 0)
     {
+        result.failed = true;
         return result;
     }
 

@@ -19,6 +19,13 @@ namespace
 {
 constexpr float kPoseDrawThreshold{0.05F};
 
+// Minimum mean keypoint score for a tracker-predicted box to count as a
+// measurement. Below this the pose model is most likely looking at background.
+constexpr float kMinPredictedPoseScore{0.3F};
+
+// Failed frames in a row before a model is reported as not working.
+constexpr std::int32_t kMaxFailedFrames{5};
+
 // 14-node graph (13 kept COCO joints + appended neck at index 13).
 std::array<std::pair<std::int32_t, std::int32_t>, 12> const kPoseEdges{{{0, 13},
                                                                         {1, 2},
@@ -105,6 +112,7 @@ TrackInput toTrackInput(Detection const& detection, Pose const& pose, float expa
 {
     TrackInput input{};
     input.keypoints = pose;
+    input.predicted = detection.predicted;
 
     float minX{std::numeric_limits<float>::max()};
     float minY{std::numeric_limits<float>::max()};
@@ -191,12 +199,16 @@ std::vector<TrackInput> nmsTrackInputs(std::vector<TrackInput> inputs, float iou
             continue;
         }
         kept.push_back(inputs[idx]);
+        TrackInput& keptInput{kept.back()};
         for (std::size_t oj{oi + 1U}; oj < order.size(); ++oj)
         {
             std::size_t const jdx{order[oj]};
             if (suppressed[jdx] == 0 && iou(inputs[idx], inputs[jdx]) > iouThreshold)
             {
                 suppressed[jdx] = 1;
+                // A real detection backs this person even when the predicted
+                // box scored higher and is the one we keep.
+                keptInput.predicted = keptInput.predicted && inputs[jdx].predicted;
             }
         }
     }
@@ -235,13 +247,8 @@ void drawZone(cv::Mat& canvas,
 
 Pipeline::Pipeline()
 {
-    // Default monitoring zone: the full frame so falls anywhere in view raise
-    // an alert out of the box. Replaced by the zone editor in a later milestone.
-    Zone defaultZone{};
-    defaultZone.name    = "Zone 1";
-    defaultZone.enabled = true;
-    defaultZone.polygon = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}};
-    zone_monitor_.setZones({defaultZone});
+    // No zones by default: ZoneMonitor then monitors the full frame, so falls
+    // anywhere in view raise an alert until the user draws a zone.
 
     // Forward de-duplicated alerts to the registered UI callback, if any.
     notifier_.addSink([this](Alert const& alert) {
@@ -271,7 +278,21 @@ bool Pipeline::loadModels(std::string const& modelsDir)
     detector_loaded_ = detector_.load(detectorPath.string());
     pose_loaded_     = pose_estimator_.load(posePath.string());
     action_loaded_   = action_recognizer_.load(actionPath.string());
-    return detector_loaded_ && pose_loaded_ && action_loaded_;
+
+    missing_models_.clear();
+    if (!detector_loaded_)
+    {
+        missing_models_.push_back(detectorPath.string());
+    }
+    if (!pose_loaded_)
+    {
+        missing_models_.push_back(posePath.string());
+    }
+    if (!action_loaded_)
+    {
+        missing_models_.push_back(actionPath.string());
+    }
+    return missing_models_.empty();
 }
 
 void Pipeline::start()
@@ -358,6 +379,59 @@ void Pipeline::setAlertCallback(AlertCallback callback)
     alert_callback_ = std::move(callback);
 }
 
+void Pipeline::setHealthCallback(HealthCallback callback)
+{
+    std::lock_guard<std::mutex> lock{mutex_};
+    health_callback_ = std::move(callback);
+}
+
+void Pipeline::updateHealth(std::string const& failedStage,
+                            std::vector<std::string> const& succeededStages)
+{
+    std::string message{};
+    if (failedStage.empty())
+    {
+        // A stage that did not run (e.g. nobody in view) proves nothing, so a
+        // reported failure stands until that same stage works again.
+        if (std::find(succeededStages.begin(), succeededStages.end(), failing_stage_) ==
+            succeededStages.end())
+        {
+            return;
+        }
+        failing_stage_.clear();
+        failed_frames_ = 0;
+        if (!unhealthy_)
+        {
+            return;
+        }
+        unhealthy_ = false;
+    }
+    else
+    {
+        if (!unhealthy_)
+        {
+            failing_stage_ = failedStage;
+        }
+        ++failed_frames_;
+        if (unhealthy_ || failed_frames_ < kMaxFailedFrames)
+        {
+            return;
+        }
+        unhealthy_ = true;
+        message    = "The " + failedStage + " model keeps failing";
+    }
+
+    HealthCallback callback;
+    {
+        std::lock_guard<std::mutex> lock{mutex_};
+        callback = health_callback_;
+    }
+    if (callback)
+    {
+        callback(message);
+    }
+}
+
 void Pipeline::addAlertSink(NotificationClient::Sink sink)
 {
     notifier_.addSink(std::move(sink));
@@ -434,6 +508,19 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
 
         // Detect people on the full frame.
         Detections detections{detector_.detect(bgr)};
+        std::string failedStage{};
+        std::vector<std::string> succeededStages{};
+        auto const recordStage = [&](char const* stage, bool failed) {
+            if (!failed)
+            {
+                succeededStages.emplace_back(stage);
+            }
+            else if (failedStage.empty())
+            {
+                failedStage = stage;
+            }
+        };
+        recordStage("detector", detector_.lastRunFailed());
         numDetections = static_cast<std::int32_t>(detections.size());
         auto const tDetect{std::chrono::steady_clock::now()};
 
@@ -454,6 +541,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
             predicted.x2    = tlbr[2];
             predicted.y2    = tlbr[3];
             predicted.score = 0.5F;
+            predicted.predicted = true;
             detections.push_back(predicted);
         }
 
@@ -461,6 +549,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
         if (pose_loaded_ && !detections.empty())
         {
             poses = pose_estimator_.estimate(bgr, detections);
+            recordStage("pose", pose_estimator_.lastRunFailed());
         }
         auto const t1{std::chrono::steady_clock::now()};
 
@@ -491,6 +580,12 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
             trackInputs.reserve(count);
             for (std::size_t i{0}; i < count; ++i)
             {
+                // Without this check an empty scene would feed a track its own
+                // prediction forever after the person has left.
+                if (detections[i].predicted && poses[i].meanScore < kMinPredictedPoseScore)
+                {
+                    continue;
+                }
                 trackInputs.push_back(toTrackInput(detections[i], poses[i]));
             }
 
@@ -530,6 +625,10 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                     actionMs += std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - tActStart)
                                     .count();
+                    if (action.failed || action.valid)
+                    {
+                        recordStage("action", action.failed);
+                    }
                     if (action.valid)
                     {
                         actionLabel = cv::format("%s: %.2f%%",
@@ -556,9 +655,9 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                 // the box center: a fallen body is horizontal, so its bottom
                 // edge is a poor proxy for where the person actually is.
                 cv::Point2f const bodyPoint{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F};
-                std::int32_t const zoneIndex{
-                    monitor.empty() ? -1 : monitor.zoneAt(bodyPoint, bgr.size())};
-                bool const isAlert{isFall && zoneIndex >= 0};
+                std::vector<std::string> const areas{
+                    monitor.monitoredAreasAt(bodyPoint, bgr.size())};
+                bool const isAlert{isFall && !areas.empty()};
 
                 cv::Scalar const boxColor{isAlert ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0)};
                 cv::rectangle(
@@ -570,10 +669,22 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
 
                 if (isAlert)
                 {
-                    Zone const& zone{monitor.zones()[static_cast<std::size_t>(zoneIndex)]};
-                    drawZone(canvas, zone, bgr.size(), cv::Scalar(0, 0, 255), 3);
+                    for (std::size_t const index : monitor.zonesAt(bodyPoint, bgr.size()))
+                    {
+                        drawZone(canvas,
+                                 monitor.zones()[index],
+                                 bgr.size(),
+                                 cv::Scalar(0, 0, 255),
+                                 3);
+                    }
+
+                    std::string areaNames{};
+                    for (std::string const& area : areas)
+                    {
+                        areaNames += (areaNames.empty() ? "" : ", ") + area;
+                    }
                     cv::putText(canvas,
-                                cv::format("ALERT: %s", zone.name.c_str()),
+                                cv::format("ALERT: %s", areaNames.c_str()),
                                 cv::Point(static_cast<std::int32_t>(box[0]),
                                           static_cast<std::int32_t>(box[1]) - 8),
                                 cv::FONT_HERSHEY_COMPLEX,
@@ -581,16 +692,19 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                                 cv::Scalar(0, 0, 255),
                                 2);
 
-                    // Raise a (debounced) notification for this fall-in-zone.
+                    // Raise a (debounced) notification for every zone the fall is in.
                     Alert alert{};
                     alert.trackId     = track.id();
-                    alert.zoneName    = zone.name;
                     alert.action      = fallAction;
                     alert.confidence  = fallConfidence;
                     alert.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                             std::chrono::system_clock::now().time_since_epoch())
                                             .count();
-                    notifier_.notify(alert);
+                    for (std::string const& area : areas)
+                    {
+                        alert.zoneName = area;
+                        notifier_.notify(alert);
+                    }
                 }
 
                 cv::Point2f const trackCenter{track.center()};
@@ -639,6 +753,8 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                             1);
             }
         }
+
+        updateHealth(failedStage, succeededStages);
 
         // TEMP instrumentation: real per-stage cost. detect+pose == inferenceMs;
         // action runs the 3rd ONNX model once per confirmed track and is extra.

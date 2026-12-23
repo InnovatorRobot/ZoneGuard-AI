@@ -40,6 +40,7 @@ class Pipeline
     using FrameCallback = std::function<void(cv::Mat const&)>;
     using StatsCallback = std::function<void(std::int32_t, double)>;
     using AlertCallback = std::function<void(Alert const&)>;
+    using HealthCallback = std::function<void(std::string const&)>;
 
     Pipeline();
     ~Pipeline();
@@ -49,6 +50,9 @@ class Pipeline
 
     /** Load models. `modelsDir` holds detector.onnx etc. Safe before start(). */
     bool loadModels(std::string const& modelsDir);
+
+    /** Paths of the required models that failed to load in the last loadModels(). */
+    std::vector<std::string> const& missingModels() const { return missing_models_; }
 
     void start();
     void stop();
@@ -69,7 +73,16 @@ class Pipeline
     void setFrameCallback(FrameCallback callback);
     void setStatsCallback(StatsCallback callback);
 
-    /** Replace the monitoring zones. Thread-safe; safe to call while running. */
+    /**
+     * Invoked (on the worker thread) when a model starts failing repeatedly,
+     * with a description, and again with an empty string once it recovers.
+     */
+    void setHealthCallback(HealthCallback callback);
+
+    /**
+     * Replace the monitoring zones. Thread-safe; safe to call while running.
+     * An empty list monitors the full frame.
+     */
     void setZones(std::vector<Zone> zones);
 
     /** Snapshot of the current monitoring zones. Thread-safe. */
@@ -87,6 +100,8 @@ class Pipeline
  private:
     void run();
     cv::Mat process(cv::Mat const& bgr, std::int32_t& numDetections, double& inferenceMs);
+    void updateHealth(std::string const& failedStage,
+                      std::vector<std::string> const& succeededStages);
 
     Detector detector_;
     bool detector_loaded_{false};
@@ -95,6 +110,12 @@ class Pipeline
     Tracker tracker_{0.7F, 30, 3, 30};
     ActionRecognizer action_recognizer_;
     bool action_loaded_{false};
+    std::vector<std::string> missing_models_{};
+
+    // Worker-thread only: consecutive failed frames and the reported state.
+    std::int32_t failed_frames_{0};
+    std::string failing_stage_{};
+    bool unhealthy_{false};
 
     mutable std::mutex zones_mutex_;
     ZoneMonitor zone_monitor_;
@@ -114,6 +135,7 @@ class Pipeline
     FrameCallback frame_callback_;
     StatsCallback stats_callback_;
     AlertCallback alert_callback_;
+    HealthCallback health_callback_;
 };
 
 }  // namespace Core

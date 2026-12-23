@@ -69,6 +69,8 @@ class MainWindow : public QMainWindow
     void setRunningState(bool running);
     void setEditingZones(bool editing);
     void refreshZoneList();
+    void updateZoneHint();
+    void onHealth(QString const& problem);
 
     std::unique_ptr<Vision::FrameSource> source_;
     std::unique_ptr<Core::Pipeline> pipeline_;
@@ -81,6 +83,9 @@ class MainWindow : public QMainWindow
 
     // Zone editor + alerts panel + settings (Part 9).
     QListWidget* zone_list_{nullptr};
+    QLabel* zone_hint_label_{nullptr};
+    // Permanent red warning shown whenever falls cannot be detected.
+    QLabel* problem_banner_{nullptr};
     QPushButton* draw_zone_button_{nullptr};
     QPushButton* finish_zone_button_{nullptr};
     QPushButton* cancel_zone_button_{nullptr};
@@ -90,6 +95,8 @@ class MainWindow : public QMainWindow
     QSpinBox* cooldown_spin_{nullptr};
 
     std::vector<Core::Zone> zones_{};
+    bool models_ready_{false};
+    bool healthy_{true};
     bool running_{false};
     bool editing_zones_{false};
 };

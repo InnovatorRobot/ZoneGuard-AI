@@ -37,6 +37,8 @@ class ActionRecognizer
         float confidence{0.0F};
         std::int32_t classIndex{-1};
         bool valid{false};
+        // True when the model itself failed, as opposed to unmet prerequisites.
+        bool failed{false};
     };
 
     ActionRecognizer();

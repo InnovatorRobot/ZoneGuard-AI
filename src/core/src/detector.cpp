@@ -167,6 +167,7 @@ cv::Mat Detector::resizePadding(cv::Mat const& bgr, float& scale) const
 
 Detections Detector::detect(cv::Mat const& bgr)
 {
+    last_run_failed_ = false;
     if (!isLoaded() || bgr.empty())
     {
         return {};
@@ -223,6 +224,7 @@ Detections Detector::detect(cv::Mat const& bgr)
     catch (Ort::Exception const& error)
     {
         std::cerr << "[Detector] Inference failed: " << error.what() << std::endl;
+        last_run_failed_ = true;
         return {};
     }
 
@@ -232,6 +234,7 @@ Detections Detector::detect(cv::Mat const& bgr)
     // Expected [1, N, 6] = cx, cy, w, h, obj_conf, class_conf.
     if (outputShape.size() != 3U || outputShape[2] < 6)
     {
+        last_run_failed_ = true;
         return {};
     }
     std::int64_t const numBoxes{outputShape[1]};
