@@ -5,7 +5,7 @@ import os
 import torch
 from ultralytics import YOLO
 import tools.export.config as config
-from tools.export._common import add_repo_root_to_path, export_onnx, parity_check, write_manifest
+from tools.export._common import export_onnx, parity_check, write_manifest
 
 
 class YoloToLegacy(torch.nn.Module):

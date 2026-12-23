@@ -77,8 +77,6 @@ venv/
 # Exported models (large; regenerate via tools/export)
 models/onnx/*.onnx
 
-.clang-format
-.clang-tidy
 DesignNotes.md
 .qtcreator
 Detail.md
