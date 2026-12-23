@@ -169,7 +169,6 @@ void Track::predict(KalmanFilter const& kf)
     kf.predict(mean_, covariance_);
     ++age_;
     ++time_since_update_;
-    ++time_since_detection_;
 }
 
 void Track::update(KalmanFilter const& kf, TrackInput const& detection)
@@ -182,20 +181,8 @@ void Track::update(KalmanFilter const& kf, TrackInput const& detection)
         keypoints_list_.pop_front();
     }
 
-    time_since_update_ = 0;
-    if (detection.predicted)
-    {
-        // A track must not keep itself alive: its own prediction may bridge a
-        // short detector gap, but it neither confirms nor renews the track.
-        if (time_since_detection_ > max_age_)
-        {
-            state_ = TrackState::Deleted;
-        }
-        return;
-    }
-
     ++hits_;
-    time_since_detection_ = 0;
+    time_since_update_ = 0;
     if (state_ == TrackState::Tentative && hits_ >= n_init_)
     {
         state_ = TrackState::Confirmed;
@@ -204,7 +191,7 @@ void Track::update(KalmanFilter const& kf, TrackInput const& detection)
 
 void Track::markMissed()
 {
-    if (state_ == TrackState::Tentative || time_since_detection_ > max_age_)
+    if (state_ == TrackState::Tentative || time_since_update_ > max_age_)
     {
         state_ = TrackState::Deleted;
     }

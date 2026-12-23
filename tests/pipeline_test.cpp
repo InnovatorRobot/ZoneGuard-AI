@@ -111,19 +111,13 @@ TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
     EXPECT_TRUE(feed(false, 60).empty());
 }
 
-TEST_F(PipelineTest, TrackExpiresEvenWhenPoseSeesAPersonInTheBackground)
+// In assets/demo.gif the detector reports nobody for almost the whole clip,
+// including the fall; only the pose model still sees the person.
+TEST_F(PipelineTest, KeepsAlertingWhenOnlyThePoseModelSeesThePerson)
 {
-    start("noisy");
+    start("pose_only");
     ASSERT_FALSE(feed(true, 40).empty());
-    feed(false, 31);  // max_age frames of grace for a detector that lost a real person
-    EXPECT_TRUE(feed(false, 60).empty());
-}
-
-TEST_F(PipelineTest, ShortDetectorGapKeepsAlerting)
-{
-    start("noisy");
-    ASSERT_FALSE(feed(true, 40).empty());
-    EXPECT_EQ(feed(false, 10)["Full frame"], 10);
+    EXPECT_EQ(feed(false, 100)["Full frame"], 100);
 }
 
 TEST_F(PipelineTest, FallOutsideTheDrawnZoneDoesNotAlert)

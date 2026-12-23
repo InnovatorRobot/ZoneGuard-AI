@@ -38,43 +38,42 @@ TEST(Tracker, ConfirmsAfterRealDetections)
     EXPECT_TRUE(tracker.tracks().front().isConfirmed());
 }
 
-TEST(Tracker, PredictionsNeitherStartNorConfirmTracks)
+TEST(Tracker, PredictionsNeverStartTracks)
 {
     Tracker tracker{0.7F, kMaxAge, 3, 30};
     step(tracker, {person(true)});
     EXPECT_TRUE(tracker.tracks().empty());
+}
 
+TEST(Tracker, PoseConfirmedPredictionsKeepTheTrack)
+{
+    Tracker tracker{0.7F, kMaxAge, 3, 30};
     step(tracker, {person()});
-    for (int i{0}; i < 10; ++i)
+    int const id{tracker.tracks().front().id()};
+
+    // One detection, then a detector that misses the person for a long time.
+    for (int i{0}; i < 10 * kMaxAge; ++i)
     {
         step(tracker, {person(true)});
     }
     ASSERT_EQ(tracker.tracks().size(), 1U);
-    EXPECT_FALSE(tracker.tracks().front().isConfirmed());
+    EXPECT_EQ(tracker.tracks().front().id(), id);
+    EXPECT_TRUE(tracker.tracks().front().isConfirmed());
 }
 
-TEST(Tracker, PredictionsBridgeAShortGapButExpire)
+TEST(Tracker, ExpiresWithoutMeasurements)
 {
     Tracker tracker{0.7F, kMaxAge, 3, 30};
     for (int i{0}; i < 5; ++i)
     {
         step(tracker, {person()});
     }
-    int const id{tracker.tracks().front().id()};
-
     for (int i{0}; i < kMaxAge; ++i)
     {
-        step(tracker, {person(true)});
+        step(tracker, {});
     }
-    ASSERT_EQ(tracker.tracks().size(), 1U);
-    step(tracker, {person()});  // detector finds the person again
-    EXPECT_EQ(tracker.tracks().front().id(), id);
-    EXPECT_EQ(tracker.tracks().front().timeSinceDetection(), 0);
-
-    for (int i{0}; i < kMaxAge + 1; ++i)
-    {
-        step(tracker, {person(true)});
-    }
+    EXPECT_EQ(tracker.tracks().size(), 1U);
+    step(tracker, {});
     EXPECT_TRUE(tracker.tracks().empty());
 }
 }  // namespace

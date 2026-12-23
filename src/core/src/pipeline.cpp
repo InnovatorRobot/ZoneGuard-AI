@@ -21,7 +21,9 @@ constexpr float kPoseDrawThreshold{0.05F};
 
 // Minimum mean keypoint score for a tracker-predicted box to count as a
 // measurement. Below this the pose model is most likely looking at background.
-constexpr float kMinPredictedPoseScore{0.3F};
+// Kept low on purpose: the detector often misses people for many seconds,
+// above all once they are on the floor, and then only the pose keeps the track.
+constexpr float kMinPredictedPoseScore{0.2F};
 
 // Failed frames in a row before a model is reported as not working.
 constexpr std::int32_t kMaxFailedFrames{5};
