@@ -26,6 +26,9 @@ struct TrackInput
     float y2{0.0F};
     Pose keypoints{};
     float confidence{0.0F};
+    // True when the box came from the tracker's own prediction and no real
+    // detection supports it.
+    bool predicted{false};
 };
 
 enum class TrackState
@@ -66,6 +69,9 @@ class Track
     std::int32_t id() const { return track_id_; }
     std::int32_t timeSinceUpdate() const { return time_since_update_; }
 
+    /** Frames since a real (not predicted) detection last matched this track. */
+    std::int32_t timeSinceDetection() const { return time_since_detection_; }
+
     cv::Mat const& mean() const { return mean_; }
     cv::Mat const& covariance() const { return covariance_; }
 
@@ -79,6 +85,7 @@ class Track
     std::int32_t hits_{1};
     std::int32_t age_{1};
     std::int32_t time_since_update_{0};
+    std::int32_t time_since_detection_{0};
     std::int32_t n_init_{0};
     std::int32_t max_age_{0};
     std::size_t buffer_size_{0};

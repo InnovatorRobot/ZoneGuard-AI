@@ -281,6 +281,7 @@ Pose PoseEstimator::decodeOne(float const* heatmaps,
 
 Poses PoseEstimator::estimate(cv::Mat const& bgr, Detections const& detections)
 {
+    last_run_failed_ = false;
     Poses poses(detections.size());
     if (!isLoaded() || bgr.empty() || detections.empty())
     {
@@ -319,11 +320,13 @@ Poses PoseEstimator::estimate(cv::Mat const& bgr, Detections const& detections)
     catch (Ort::Exception const& error)
     {
         std::cerr << "[PoseEstimator] Inference failed: " << error.what() << std::endl;
+        last_run_failed_ = true;
         return poses;
     }
 
     if (outputs.empty())
     {
+        last_run_failed_ = true;
         return poses;
     }
 
@@ -331,6 +334,7 @@ Poses PoseEstimator::estimate(cv::Mat const& bgr, Detections const& detections)
         outputs.front().GetTensorTypeAndShapeInfo().GetShape()};
     if (outputShape.size() != 4U)
     {
+        last_run_failed_ = true;
         return poses;
     }
 
@@ -340,6 +344,7 @@ Poses PoseEstimator::estimate(cv::Mat const& bgr, Detections const& detections)
     std::int64_t const heatmapWidth{outputShape[3]};
     if (numPersons <= 0 || heatmapChannels <= 0 || heatmapHeight <= 0 || heatmapWidth <= 0)
     {
+        last_run_failed_ = true;
         return poses;
     }
 

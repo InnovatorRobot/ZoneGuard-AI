@@ -1,7 +1,7 @@
 #ifndef ZoneGuardAI_CORE_ZONE_H_
 #define ZoneGuardAI_CORE_ZONE_H_
 
-#include <cstdint>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -47,10 +47,19 @@ class ZoneMonitor
     bool empty() const { return zones_.empty(); }
 
     /**
-     * Index of the first enabled zone containing the pixel point, or -1 when
-     * the point is outside every enabled zone.
+     * Indices of every enabled zone containing the pixel point, in list order.
+     * Empty when the point is outside all enabled zones.
      */
-    std::int32_t zoneAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
+    std::vector<std::size_t> zonesAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
+
+    /**
+     * Names of the areas being monitored at the pixel point. With no zones
+     * configured the whole frame is monitored, so this returns `kFullFrameName`.
+     * If zones exist but none matches (or all are disabled), it is empty.
+     */
+    std::vector<std::string> monitoredAreasAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
+
+    static constexpr char const* kFullFrameName{"Full frame"};
 
  private:
     std::vector<Zone> zones_{};

@@ -20,6 +20,8 @@ struct Detection
     float x2{0.0F};
     float y2{0.0F};
     float score{0.0F};
+    // True for a box predicted by the tracker, false for a real detection.
+    bool predicted{false};
 
     float width() const { return x2 - x1; }
     float height() const { return y2 - y1; }

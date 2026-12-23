@@ -44,6 +44,9 @@ class Detector
     /** Detect persons in a BGR frame; boxes are in original-frame coords. */
     Detections detect(cv::Mat const& bgr);
 
+    /** True when the last call failed inside the model (not just "found nobody"). */
+    bool lastRunFailed() const { return last_run_failed_; }
+
     // --- Tunable parameters (defaults match the reference / manifest) ---------
     void setInputSize(std::int32_t inputSize) { input_size_ = inputSize; }
     void setConfThreshold(float threshold) { conf_threshold_ = threshold; }
@@ -58,6 +61,7 @@ class Detector
     Ort::Env env_;
     Ort::SessionOptions session_options_;
     std::unique_ptr<Ort::Session> session_;
+    bool last_run_failed_{false};
 
     std::string input_name_;
     std::string output_name_;

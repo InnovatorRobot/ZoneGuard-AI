@@ -55,22 +55,8 @@ set_target_properties(onnxruntime PROPERTIES
 )
 
 # --- Sources ------------------------------------------------------------------
-set(SOURCES
-    src/main.cpp
-    src/core/src/detector.cpp
-    src/core/src/pose_estimator.cpp
-    src/core/src/kalman_filter.cpp
-    src/core/src/tracker.cpp
-    src/core/src/action_recognizer.cpp
-    src/core/src/zone.cpp
-    src/core/src/notification.cpp
-    src/core/src/pipeline.cpp
-    src/vision/src/frame_source.cpp
-    src/ui/src/video_widget.cpp
-    src/ui/src/main_window.cpp
-)
-
-set(HEADERS
+# Qt-free vision core, shared by the app and the tests.
+add_library(zoneguard_core STATIC
     src/core/types.h
     src/core/detector.h
     src/core/pose_estimator.h
@@ -80,29 +66,46 @@ set(HEADERS
     src/core/zone.h
     src/core/notification.h
     src/core/pipeline.h
-    src/vision/frame_source.h
-    src/ui/video_widget.h
-    src/ui/main_window.h
+    src/core/src/detector.cpp
+    src/core/src/pose_estimator.cpp
+    src/core/src/kalman_filter.cpp
+    src/core/src/tracker.cpp
+    src/core/src/action_recognizer.cpp
+    src/core/src/zone.cpp
+    src/core/src/notification.cpp
+    src/core/src/pipeline.cpp
 )
-
-add_executable(zoneguard ${SOURCES} ${HEADERS})
-
-target_include_directories(zoneguard PRIVATE
+target_include_directories(zoneguard_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${OpenCV_INCLUDE_DIRS}
 )
-
-# Default location of the exported ONNX models (overridable at runtime via the
-# ZONEGUARD_MODELS_DIR environment variable).
-target_compile_definitions(zoneguard PRIVATE
-    ZONEGUARD_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/models/onnx"
-)
-
-target_link_libraries(zoneguard PRIVATE
-    Qt${QT_VERSION_MAJOR}::Widgets
+target_link_libraries(zoneguard_core PUBLIC
     ${OpenCV_LIBS}
     onnxruntime
     Threads::Threads
+)
+
+# Qt window and capture source.
+add_library(zoneguard_ui STATIC
+    src/vision/frame_source.h
+    src/ui/video_widget.h
+    src/ui/main_window.h
+    src/vision/src/frame_source.cpp
+    src/ui/src/video_widget.cpp
+    src/ui/src/main_window.cpp
+)
+target_link_libraries(zoneguard_ui PUBLIC
+    zoneguard_core
+    Qt${QT_VERSION_MAJOR}::Widgets
+)
+
+add_executable(zoneguard src/main.cpp)
+target_link_libraries(zoneguard PRIVATE zoneguard_ui)
+
+# Default location of the exported ONNX models (overridable at runtime via the
+# ZONEGUARD_MODELS_DIR environment variable).
+target_compile_definitions(zoneguard_ui PRIVATE
+    ZONEGUARD_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/models/onnx"
 )
 
 # Let the executable find libonnxruntime.so at runtime.
@@ -110,3 +113,10 @@ set_target_properties(zoneguard PROPERTIES
     BUILD_RPATH "${ORT_ROOT}/lib"
     INSTALL_RPATH "${ORT_ROOT}/lib"
 )
+
+# --- Tests --------------------------------------------------------------------
+option(ZONEGUARD_BUILD_TESTS "Build the unit tests" OFF)
+if(ZONEGUARD_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
