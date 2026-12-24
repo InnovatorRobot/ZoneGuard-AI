@@ -1,0 +1,148 @@
+/** What the engine sends and what the windows show. See docs/engine-protocol.md. */
+
+export type ZoneType = 'monitor' | 'rest' | 'ignore';
+/** Relative to the picture: 0 to 1 from the left and from the top. */
+export type Point = [number, number];
+
+export interface Zone {
+  id: number;
+  name: string;
+  type: ZoneType;
+  enabled: boolean;
+  points: Point[];
+}
+
+export interface Settings {
+  cooldownSeconds: number;
+  sound: boolean;
+  desktop: boolean;
+  confirmMs: number;
+  lyingAlertMs: number;
+  minFallScore: number;
+  minLyingScore: number;
+}
+
+export interface Person {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  alarm: boolean;
+}
+
+export interface FrameDetails {
+  width: number;
+  height: number;
+  people: Person[];
+  alarmZones: number[];
+}
+
+export type Phase = 'stopped' | 'connecting' | 'running';
+
+export type EngineMessage =
+  | { type: 'ready'; protocol: number; missingModels: string[] }
+  | { type: 'alive' }
+  | {
+      type: 'state';
+      phase: Phase;
+      source: string;
+      sourceKey: string;
+      zones: Zone[];
+      error: string;
+      ended: boolean;
+    }
+  | { type: 'zones'; zones: Zone[]; problem: string }
+  | { type: 'settings'; settings: Settings }
+  | {
+      type: 'problems';
+      model: string;
+      cameraLost: boolean;
+      stalled: boolean;
+      slowFps: number;
+      settings: string;
+      save: string;
+    }
+  | { type: 'alert'; kind: 'fall' | 'ground'; person: number; zoneId: number; zone: string }
+  | { type: 'alert'; kind: 'offline' }
+  | { type: 'error'; message: string };
+
+export type EngineCommand =
+  | { type: 'start'; source: string }
+  | { type: 'stop' }
+  | { type: 'setZones'; zones: Zone[] }
+  | { type: 'setSettings'; settings: Partial<Settings> };
+
+export type AlertKind = 'fall' | 'ground' | 'offline' | 'test';
+
+export interface Alert {
+  id: number;
+  kind: AlertKind;
+  title: string;
+  detail: string;
+  /** 0 stands for the full picture; missing when it is about no zone. */
+  zoneId?: number;
+  /** Unix time in milliseconds. */
+  time: number;
+  /** Falls and people on the ground stay open until somebody has seen them. */
+  status: 'open' | 'acknowledged' | 'info';
+}
+
+export type ThemeChoice = 'auto' | 'dark' | 'light';
+
+/** Everything the windows show, except the pictures. */
+export interface AppState {
+  /** Whether the background program works. */
+  engine: 'starting' | 'ready' | 'restarting' | 'failed';
+  missingModels: string[];
+  phase: Phase;
+  source: string;
+  sourceKey: string;
+  /** Why the last start did not work. */
+  startError: string;
+  /** The video file has played to its end. */
+  ended: boolean;
+  zones: Zone[];
+  zoneProblem: string;
+  settings: Settings;
+  modelProblem: string;
+  cameraLost: boolean;
+  stalled: boolean;
+  slowFps: number;
+  settingsProblem: string;
+  saveProblem: string;
+  alerts: Alert[];
+  /** Whether this computer can show desktop notifications. */
+  notifications: boolean;
+  theme: ThemeChoice;
+}
+
+export interface Command {
+  start: [source: string];
+  stop: [];
+  setZones: [zones: Zone[]];
+  setSettings: [settings: Partial<Settings>];
+  setTheme: [theme: ThemeChoice];
+  acknowledge: [];
+  clearAlerts: [];
+  testAlert: [];
+  openMini: [];
+  closeMini: [];
+  minimize: [];
+  toggleMaximize: [];
+  close: [];
+}
+
+/** What a window can do, provided by the preload script. */
+export interface Api {
+  view: 'main' | 'mini';
+  getState(): Promise<AppState>;
+  onState(listener: (state: AppState) => void): () => void;
+  /** The next picture is only sent once the returned promise has finished. */
+  onFrame(listener: (details: FrameDetails, jpeg: Uint8Array) => Promise<void>): () => void;
+  /** Play the alarm sound now. */
+  onAlarm(listener: () => void): () => void;
+  onMaximized(listener: (maximized: boolean) => void): () => void;
+  send<K extends keyof Command>(command: K, ...args: Command[K]): void;
+  chooseVideo(): Promise<string | null>;
+}

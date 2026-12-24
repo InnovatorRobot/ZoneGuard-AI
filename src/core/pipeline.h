@@ -24,6 +24,14 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
+/** A tracked person in one frame, for apps that draw the results themselves. */
+struct Person
+{
+    std::int32_t trackId{-1};
+    cv::Rect2f box{};  // relative to the frame, so 0 to 1 while fully in view
+    bool alarm{false};  // fallen or long on the ground in a monitored area
+};
+
 /**
  * Vision processing worker.
  *
@@ -40,6 +48,9 @@ class Pipeline
  public:
     using FrameCallback =
         std::function<void(cv::Mat const&, std::vector<std::int32_t> const& alarmZoneIds)>;
+    using ResultCallback = std::function<void(cv::Mat const&,
+                                              std::vector<Person> const& people,
+                                              std::vector<std::int32_t> const& alarmZoneIds)>;
     using StatsCallback = std::function<void(std::int32_t, double)>;
     using AlertCallback = std::function<void(Alert const&)>;
     using FrameRateCallback = std::function<void(double)>;
@@ -88,6 +99,13 @@ class Pipeline
      * which somebody has fallen. Zones are not drawn on the frame.
      */
     void setFrameCallback(FrameCallback callback);
+
+    /**
+     * Invoked (on the worker thread) with every processed frame without any
+     * drawing on it, and the people found. Without a frame callback nothing is
+     * drawn at all. The frame may be kept: it is not written to afterwards.
+     */
+    void setResultCallback(ResultCallback callback);
     void setStatsCallback(StatsCallback callback);
 
     /**
@@ -134,8 +152,10 @@ class Pipeline
     void reportFrameRate(double fps);
     cv::Mat process(cv::Mat const& bgr,
                     double elapsedMs,
+                    bool draw,
                     std::int32_t& numDetections,
                     double& inferenceMs,
+                    std::vector<Person>& people,
                     std::vector<std::int32_t>& alarmZoneIds);
     void updateHealth(std::string const& failedStage,
                       std::vector<std::string> const& succeededStages);
@@ -188,6 +208,7 @@ class Pipeline
     bool reset_requested_{false};
 
     FrameCallback frame_callback_;
+    ResultCallback result_callback_;
     StatsCallback stats_callback_;
     AlertCallback alert_callback_;
     HealthCallback health_callback_;

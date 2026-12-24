@@ -12,6 +12,15 @@ robust detection of people at varied angles, including fallen bodies.
 
 ![ZoneGuard-AI demo](assets/demo.gif)
 
+## New desktop app (preview)
+
+![The new ZoneGuard app](assets/desktop.png)
+
+[`desktop/`](desktop/README.md) holds a new interface built with Electron, with a
+dark and a light theme, a tray icon and a mini window that stays on top. It uses
+the same C++ detection, zones and settings. The Qt app described below stays
+until the new one is ready. Don't run both at once: they share one settings file.
+
 ## Pipeline
 
 ```
@@ -54,6 +63,7 @@ ZoneGuard-AI/
 │   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
 │   │   ├── pipeline.*      # threaded processing pipeline
 │   │   └── types.h         # shared detection types
+│   ├── engine/             # the app without a window, used by desktop/
 │   ├── vision/
 │   │   ├── frame_source.*  # threaded camera/file/RTSP capture
 │   │   └── source_address.* # hides passwords in camera addresses
@@ -64,6 +74,8 @@ ZoneGuard-AI/
 │       ├── settings_store.* # saved zones and settings (JSON)
 │       ├── video_widget.*  # QPainter frame + overlay rendering
 │       └── main_window.*   # controls + status bar
+├── desktop/                # new interface (Electron), see desktop/README.md
+├── docs/engine-protocol.md # how the interface and the engine talk
 ├── models/onnx/            # exported ONNX models + manifests
 ├── tools/export/
 │   ├── new_models/         # YOLO11n detector: train + export to ONNX
@@ -198,7 +210,7 @@ weights. They check the logic, not detection accuracy. GoogleTest is downloaded
 if it is not installed.
 
 GitHub Actions runs these tests on every push with Qt 5 and Qt 6, plus memory and
-thread checks, clang-tidy and Python lint (`.github/workflows/ci.yml`).
+thread checks, clang-tidy, Python lint and the tests of the Electron app (`.github/workflows/ci.yml`).
 
 ### Troubleshooting
 

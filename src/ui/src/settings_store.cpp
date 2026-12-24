@@ -1,6 +1,5 @@
 #include "ui/settings_store.h"
 
-#include <optional>
 #include <set>
 #include <utility>
 
@@ -33,7 +32,9 @@ QString tr(char const* text)
     return QCoreApplication::translate("SettingsStore", text);
 }
 
-QJsonObject toJson(Core::Zone const& zone)
+}  // namespace
+
+QJsonObject zoneToJson(Core::Zone const& zone)
 {
     QJsonArray points{};
     for (cv::Point2f const& point : zone.polygon)
@@ -79,6 +80,8 @@ std::optional<Core::Zone> zoneFromJson(QJsonValue const& value)
     return zone;
 }
 
+namespace
+{
 // One bad zone rejects the whole file: silently dropping it could leave an area
 // unmonitored, while the defaults monitor the full frame.
 std::optional<AppSettings> settingsFromJson(QByteArray const& json)
@@ -151,7 +154,7 @@ QByteArray settingsToJson(AppSettings const& settings)
         QJsonArray list{};
         for (Core::Zone const& zone : zones)
         {
-            list.append(toJson(zone));
+            list.append(zoneToJson(zone));
         }
         sources.insert(key, list);
     }

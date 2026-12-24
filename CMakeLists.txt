@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 
 project(ZoneGuardAI
     VERSION 0.1.0
-    DESCRIPTION "Human fall detection with monitoring zones - Qt desktop app"
+    DESCRIPTION "Human fall detection with monitoring zones"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -90,30 +90,50 @@ target_link_libraries(zoneguard_core PUBLIC
     Threads::Threads
 )
 
-# Qt window and capture source.
-add_library(zoneguard_ui STATIC
+# Capture source and saved settings, shared by both apps. Needs only Qt Core.
+add_library(zoneguard_vision STATIC
     src/vision/frame_source.h
+    src/vision/source_address.h
+    src/ui/settings_store.h
+    src/vision/src/frame_source.cpp
+    src/vision/src/source_address.cpp
+    src/ui/src/settings_store.cpp
+)
+target_link_libraries(zoneguard_vision PUBLIC
+    zoneguard_core
+    Qt${QT_VERSION_MAJOR}::Core
+)
+
+# Detection without a window: the background program of the Electron app.
+add_library(zoneguard_engine_lib STATIC
+    src/engine/engine.h
+    src/engine/message_writer.h
+    src/engine/src/engine.cpp
+    src/engine/src/message_writer.cpp
+)
+target_link_libraries(zoneguard_engine_lib PUBLIC zoneguard_vision)
+
+add_executable(zoneguard-engine src/engine/src/main.cpp)
+target_link_libraries(zoneguard-engine PRIVATE zoneguard_engine_lib)
+
+# Qt window.
+add_library(zoneguard_ui STATIC
     src/ui/alert_notifier.h
     src/ui/video_widget.h
     src/ui/main_window.h
-    src/vision/src/frame_source.cpp
-    src/vision/source_address.h
-    src/vision/src/source_address.cpp
     src/ui/control_style.h
     src/ui/src/control_style.cpp
     src/ui/theme.h
     src/ui/src/theme.cpp
     src/ui/alert_item_delegate.h
     src/ui/src/alert_item_delegate.cpp
-    src/ui/settings_store.h
-    src/ui/src/settings_store.cpp
     src/ui/src/alert_notifier.cpp
     src/ui/src/video_widget.cpp
     src/ui/src/main_window.cpp
     assets/alarm.qrc
 )
 target_link_libraries(zoneguard_ui PUBLIC
-    zoneguard_core
+    zoneguard_vision
     Qt${QT_VERSION_MAJOR}::Widgets
 )
 
@@ -129,12 +149,14 @@ target_link_libraries(zoneguard PRIVATE zoneguard_ui)
 
 # Default location of the exported ONNX models (overridable at runtime via the
 # ZONEGUARD_MODELS_DIR environment variable).
-target_compile_definitions(zoneguard_ui PRIVATE
-    ZONEGUARD_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/models/onnx"
-)
+foreach(target zoneguard_ui zoneguard-engine)
+    target_compile_definitions(${target} PRIVATE
+        ZONEGUARD_MODELS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/models/onnx"
+    )
+endforeach()
 
-# Let the executable find libonnxruntime.so at runtime.
-set_target_properties(zoneguard PROPERTIES
+# Let the executables find libonnxruntime.so at runtime.
+set_target_properties(zoneguard zoneguard-engine PROPERTIES
     BUILD_RPATH "${ORT_ROOT}/lib"
     INSTALL_RPATH "${ORT_ROOT}/lib"
 )

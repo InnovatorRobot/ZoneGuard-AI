@@ -35,9 +35,17 @@ target_compile_definitions(ui_tests PRIVATE
 )
 target_link_libraries(ui_tests PRIVATE zoneguard_ui Qt${QT_VERSION_MAJOR}::Test GTest::gtest)
 
-set_target_properties(core_tests ui_tests PROPERTIES BUILD_RPATH "${ORT_ROOT}/lib")
+add_executable(engine_tests engine_test.cpp)
+target_compile_definitions(engine_tests PRIVATE
+    ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+)
+target_link_libraries(engine_tests PRIVATE
+    zoneguard_engine_lib Qt${QT_VERSION_MAJOR}::Test GTest::gtest)
+
+set_target_properties(core_tests ui_tests engine_tests PROPERTIES BUILD_RPATH "${ORT_ROOT}/lib")
 
 gtest_discover_tests(core_tests)
 # Registered as one test: discovery would start Qt without a display.
 add_test(NAME ui_tests COMMAND ui_tests)
+add_test(NAME engine_tests COMMAND engine_tests)
 set_tests_properties(ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

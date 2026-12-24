@@ -1,0 +1,53 @@
+# Engine protocol (version 1)
+
+`zoneguard-engine` is ZoneGuard without a window. It owns the camera, the
+detection, the zones and `settings.json`. The Electron app in `desktop/` starts
+it and talks to it over standard input and output, so no network port is open.
+
+- It ends when its input is closed, so it never outlives the app.
+- Logs go to standard error.
+- Addresses in its messages never contain a camera password (`rtsp://***@cam/1`).
+
+Environment: `ZONEGUARD_MODELS_DIR` (folder with the ONNX models) and
+`ZONEGUARD_SETTINGS` (settings file; by default the one the Qt app uses).
+
+## Commands
+
+One JSON object per line.
+
+| `type` | Fields | Effect |
+| --- | --- | --- |
+| `start` | `source` | Opens a camera number, file or stream address. Answered by `state`. |
+| `stop` | | Stops monitoring. |
+| `setZones` | `zones` | Replaces all zones of the current source, or none if one is unusable. Answered by `zones`. |
+| `setSettings` | `settings` | Changes the given settings; the others stay. Values out of range are limited. Answered by `settings`. |
+
+`start` also accepts the hidden address of the source that was used last, as long
+as the engine was not restarted since.
+
+## Messages
+
+Each message is one byte for its kind, the length of the rest and then the
+content. Lengths are unsigned 32-bit little-endian numbers.
+
+- `J`: a JSON object with a `type`, see below.
+- `F`: a picture: the length of a JSON object, that object, then a JPEG. The
+  object has the `width` and `height` of the original picture, `people` (`id`,
+  `x`, `y`, `w`, `h`, `alarm`) and `alarmZones` (zone ids).
+
+All positions are parts of the picture, from 0 to 1. A slow reader only misses
+pictures; `J` messages always arrive, in order.
+
+| `type` | Fields |
+| --- | --- |
+| `ready` | `protocol`, `missingModels` (paths). Always the first message. |
+| `settings` | `settings`: `cooldownSeconds`, `sound`, `desktop`, `confirmMs`, `lyingAlertMs`, `minFallScore`, `minLyingScore` |
+| `state` | `phase` (`stopped`, `connecting`, `running`), `source`, `sourceKey`, `zones`, `error`, `ended` (a video file is finished) |
+| `zones` | `zones` as they are used now, `problem` (why the last change was refused) |
+| `problems` | `model`, `cameraLost`, `stalled` (no picture processed for 10 seconds), `slowFps` (0 if fast enough), `settings`, `save`. Empty, false or 0 means no problem. |
+| `alert` | `kind`: `fall`, `ground` (lying too long) or `offline` (camera lost for 30 seconds). The first two add `person`, `zoneId` and `zone`. |
+| `alive` | Sent every second. Without it the engine hangs and should be restarted. |
+| `error` | `message`: a command was not understood. |
+
+A zone has `id`, `name`, `type` (`monitor`, `rest`, `ignore`), `enabled` and
+`points` (`[[x, y], …]`).
