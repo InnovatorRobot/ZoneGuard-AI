@@ -24,13 +24,13 @@ Camera / Video / RTSP
   Pose estimator   (AlphaPose SPPE FastPose)  → 13 keypoints + neck
         │
         ▼
-  Tracker          (Kalman + IoU, 30-frame buffer per person)
+  Tracker          (Kalman + IoU, 1.2 s of poses per person)
         │
         ▼
   Action recognizer (Two-Stream ST-GCN)        → 7 actions incl. "Fall Down"
         │
         ▼
-  Fall confirmation (5 of the last 8 predictions)
+  Fall confirmation (0.2 s of agreeing predictions)
         │
         ▼
   Zone check + Alerts + Qt overlay
@@ -119,15 +119,33 @@ alert is raised.
 
 ### Fall confirmation
 
-One prediction is not enough to alert. By default 5 of a person's last 8
-predictions must be "Fall Down" or "Lying Down". The number of frames and the
-minimum scores can be changed under **Settings**. Scores for real falls can be
+One prediction is not enough to alert. By default "Fall Down" must be predicted
+for about 0.2 seconds; "Lying Down" can support a fall but not confirm one alone.
+The time and the minimum scores can be changed under **Settings**. Scores for real falls can be
 very low (often 7-30 % in the demo clip), so raise the minimum with care.
+
+Someone who lies outside a rest area for 10 seconds raises a separate "person on
+the ground" alert, even if no fall was seen. That time can be changed too.
+
+### Frame rate
+
+The action model was trained on 25 FPS video (the Le2i fall dataset) and looks at
+30 poses, about 1.2 seconds. Poses are resampled to that rate, so cameras with
+other frame rates work too. A banner warns when fewer than 8 frames per second
+are analysed, because a fall can then be missed.
 
 ### Zones
 
 With no zones, the full frame is monitored. Once you draw a zone, only enabled
 zones raise alerts. A fall inside overlapping zones is reported for each of them.
+
+Select a zone in the list to choose its type:
+
+- **Monitor**: falls and long lying raise alerts.
+- **Rest area** (bed, sofa): lying down is normal; falls still raise alerts.
+- **Ignore**: nothing raises alerts, even where it overlaps another zone.
+
+If all zones are rest or ignored areas, the rest of the frame stays monitored.
 
 ### Optional: override models directory at runtime
 

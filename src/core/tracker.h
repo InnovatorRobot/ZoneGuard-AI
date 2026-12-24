@@ -39,8 +39,8 @@ enum class TrackState
 };
 
 /**
- * A single tracked person. Holds the Kalman state plus a bounded history of
- * pose keypoints (used by the later action-recognition stage).
+ * A single tracked person. Holds the Kalman state plus a bounded, timestamped
+ * history of poses (used by the later action-recognition stage).
  *
  * Ports Track/Tracker.py's `Track`.
  */
@@ -51,10 +51,10 @@ class Track
           cv::Mat covariance,
           std::int32_t trackId,
           std::int32_t nInit,
-          std::int32_t maxAge,
-          std::int32_t bufferSize);
+          double maxAgeMs,
+          double historyMs);
 
-    void predict(KalmanFilter const& kf);
+    void predict(KalmanFilter const& kf, double elapsedMs);
     void update(KalmanFilter const& kf, TrackInput const& detection);
     void markMissed();
 
@@ -67,12 +67,23 @@ class Track
     cv::Point2f center() const;
 
     std::int32_t id() const { return track_id_; }
+    /** Frames since the last measurement. */
     std::int32_t timeSinceUpdate() const { return time_since_update_; }
+
+    /** Time since the track started. */
+    double clockMs() const { return clock_ms_; }
 
     cv::Mat const& mean() const { return mean_; }
     cv::Mat const& covariance() const { return covariance_; }
 
-    std::deque<Pose> const& keypointsList() const { return keypoints_list_; }
+    /** The newest pose, or null before the first update. */
+    Pose const* latestPose() const { return history_.empty() ? nullptr : &history_.back().pose; }
+
+    /**
+     * The last `count` poses at a fixed spacing, interpolated from the frames
+     * that were actually processed. Empty while the history is too short.
+     */
+    std::deque<Pose> poseWindow(std::int32_t count, double intervalMs) const;
 
  private:
     cv::Mat mean_;
@@ -80,13 +91,19 @@ class Track
 
     std::int32_t track_id_{0};
     std::int32_t hits_{1};
-    std::int32_t age_{1};
     std::int32_t time_since_update_{0};
+    double time_since_update_ms_{0.0};
+    double clock_ms_{0.0};
     std::int32_t n_init_{0};
-    std::int32_t max_age_{0};
-    std::size_t buffer_size_{0};
+    double max_age_ms_{0.0};
+    double history_ms_{0.0};
 
-    std::deque<Pose> keypoints_list_{};
+    struct TimedPose
+    {
+        double timeMs{0.0};
+        Pose pose{};
+    };
+    std::deque<TimedPose> history_{};
     TrackState state_{TrackState::Tentative};
 };
 
@@ -100,13 +117,14 @@ class Track
 class Tracker
 {
  public:
-    explicit Tracker(float maxIouDistance    = 0.7F,
-                     std::int32_t maxAge     = 30,
-                     std::int32_t nInit      = 5,
-                     std::int32_t bufferSize = 30);
+    /**
+     * Tracks expire after `maxAgeMs` without a measurement and keep the poses
+     * of the last `historyMs`. `nInit` is a number of frames.
+     */
+    Tracker(float maxIouDistance, double maxAgeMs, std::int32_t nInit, double historyMs);
 
-    /** Propagate all track states one step forward. Call before `update`. */
-    void predict();
+    /** Propagate all tracks by the time since the last frame. Call before `update`. */
+    void predict(double elapsedMs);
 
     /** Associate detections to tracks and manage the track set. */
     void update(std::vector<TrackInput> const& detections);
@@ -125,9 +143,9 @@ class Tracker
     void initiateTrack(TrackInput const& detection);
 
     float max_iou_distance_{0.7F};
-    std::int32_t max_age_{30};
-    std::int32_t n_init_{5};
-    std::int32_t buffer_size_{30};
+    double max_age_ms_{0.0};
+    std::int32_t n_init_{0};
+    double history_ms_{0.0};
     std::int32_t next_id_{1};
 
     KalmanFilter kf_{};

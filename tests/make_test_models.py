@@ -2,7 +2,7 @@
 
 They follow the input/output contract of the real models but contain no trained
 weights: a bright frame means "one person in the middle", a black frame means
-"nobody", and the action is always "Fall Down".
+"nobody", and the action is always "Fall Down" ("Lying Down" in `lying`).
 """
 
 import os
@@ -89,8 +89,8 @@ def pose(folder, bias):
     )
 
 
-def action(folder, time_steps=30):
-    """Always "Fall Down". A wrong `time_steps` makes inference fail at run time."""
+def action(folder, time_steps=30, label=6):
+    """Always the same label, by default "Fall Down". A wrong `time_steps` makes inference fail at run time."""
     save(
         folder,
         "action",
@@ -105,7 +105,7 @@ def action(folder, time_steps=30):
         [info("scores", [1, 7])],
         [
             const("zero", np.float32(0)),
-            const("fall", np.float32([[0, 0, 0, 0, 0, 0, 0.9]])),
+            const("fall", np.float32([[0.9 if i == label else 0 for i in range(7)]])),
         ],
     )
 
@@ -115,6 +115,10 @@ def main():
     detector("clean")
     pose("clean", 0.40)
     action("clean")
+    # The person lies down without falling.
+    detector("lying")
+    pose("lying", 0.40)
+    action("lying", label=3)
     # On a dark frame the detector misses the person but pose still finds them.
     detector("pose_only")
     pose("pose_only", 0.95)

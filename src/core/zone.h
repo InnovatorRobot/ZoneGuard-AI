@@ -11,6 +11,13 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
+enum class ZoneType
+{
+    Monitor,  // falls and long lying raise alerts
+    Rest,     // bed or sofa: lying down is normal, falls still raise alerts
+    Ignore    // nothing raises alerts here
+};
+
 /**
  * A monitoring region of interest (ROI).
  *
@@ -23,6 +30,7 @@ struct Zone
     std::string name{};
     std::vector<cv::Point2f> polygon{};  // normalized [0, 1] vertices
     bool enabled{true};
+    ZoneType type{ZoneType::Monitor};
 
     /** Polygon mapped to pixel coordinates for a given frame size. */
     std::vector<cv::Point> toPixelPolygon(cv::Size frameSize) const;
@@ -41,6 +49,12 @@ struct Zone
 class ZoneMonitor
 {
  public:
+    struct Coverage
+    {
+        std::vector<std::string> areas{};  // areas that raise alerts here
+        bool lyingIsNormal{false};
+    };
+
     void setZones(std::vector<Zone> zones);
     std::vector<Zone> const& zones() const { return zones_; }
 
@@ -53,11 +67,12 @@ class ZoneMonitor
     std::vector<std::size_t> zonesAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
 
     /**
-     * Names of the areas being monitored at the pixel point. With no zones
-     * configured the whole frame is monitored, so this returns `kFullFrameName`.
-     * If zones exist but none matches (or all are disabled), it is empty.
+     * What applies at the pixel point. An ignore zone overrides every other
+     * zone and a rest zone makes lying down normal, also inside a larger monitor
+     * zone. Without any monitor zone the rest of the frame is monitored as
+     * `kFullFrameName`; with one, even if disabled, only zones are monitored.
      */
-    std::vector<std::string> monitoredAreasAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
+    Coverage coverageAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
 
     static constexpr char const* kFullFrameName{"Full frame"};
 

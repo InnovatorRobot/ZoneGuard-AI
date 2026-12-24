@@ -52,6 +52,13 @@ class ActionRecognizer
 
     bool isLoaded() const { return session_ != nullptr; }
 
+    /**
+     * Pose spacing the model was trained on. The reference project used every
+     * frame of the Le2i fall videos, which run at 25 FPS, so 30 poses span
+     * 1.16 s. Other frame rates must be resampled to this spacing.
+     */
+    static constexpr double kPoseIntervalMs{1000.0 / 25.0};
+
     /** Number of pose frames required for a prediction. */
     std::int32_t timeSteps() const { return time_steps_; }
 

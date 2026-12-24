@@ -15,15 +15,27 @@ std::string const kFall{"Fall Down"};
 std::string const kLying{"Lying Down"};
 std::string const kSitting{"Sitting"};
 
-FallState feed(FallFilter& filter, std::string const& action, int count, float confidence = 0.9F)
+constexpr double kFrameMs{40.0};
+
+/** Feeds predictions for one person at a fixed frame rate. */
+struct Person
 {
-    FallState state{FallState::Normal};
-    for (int i{0}; i < count; ++i)
+    FallState feed(std::string const& action, double durationMs, bool resting = false)
     {
-        state = filter.update(1, action, confidence, FallSettings{}).state;
+        FallState state{FallState::Normal};
+        for (double elapsed{0.0}; elapsed < durationMs; elapsed += frameMs)
+        {
+            timeMs += frameMs;
+            state = filter.update(1, action, 0.9F, timeMs, resting, settings).state;
+        }
+        return state;
     }
-    return state;
-}
+
+    double frameMs{kFrameMs};
+    FallFilter filter{};
+    FallSettings settings{};
+    double timeMs{0.0};
+};
 
 // Labels shown in assets/demo.gif while the person falls and lies on the mat,
 // read from every third GIF frame.
@@ -42,58 +54,122 @@ int confirmedFrames(FallSettings const& settings)
 {
     FallFilter filter{};
     int confirmed{0};
+    double timeMs{0.0};
     for (auto const& [action, confidence] : kDemoFall)
     {
-        confirmed +=
-            filter.update(1, action, confidence, settings).state == FallState::Fallen ? 1 : 0;
+        timeMs += kFrameMs;
+        auto const& status{filter.update(1, action, confidence, timeMs, false, settings)};
+        confirmed += status.state == FallState::Fallen ? 1 : 0;
     }
     return confirmed;
 }
 
 TEST(FallFilter, OneFrameOfNoiseIsOnlySuspected)
 {
-    FallFilter filter{};
-    EXPECT_EQ(feed(filter, "Walking", 10), FallState::Normal);
-    EXPECT_EQ(feed(filter, kFall, 1), FallState::Suspected);
-    EXPECT_EQ(feed(filter, "Walking", 8), FallState::Normal);
+    Person person{};
+    EXPECT_EQ(person.feed("Walking", 400), FallState::Normal);
+    EXPECT_EQ(person.feed(kFall, 40), FallState::Suspected);
+    EXPECT_EQ(person.feed("Walking", 320), FallState::Normal);
 }
 
 TEST(FallFilter, SustainedFallIsConfirmed)
 {
-    FallFilter filter{};
-    EXPECT_EQ(feed(filter, kFall, 4), FallState::Suspected);
-    EXPECT_EQ(feed(filter, kLying, 1), FallState::Fallen);
+    Person person{};
+    EXPECT_EQ(person.feed(kFall, 160), FallState::Suspected);
+    EXPECT_EQ(person.feed(kLying, 40), FallState::Fallen);
+}
+
+TEST(FallFilter, ConfirmationTakesTheSameTimeAtEveryFrameRate)
+{
+    for (int const fps : {10, 15, 25, 30, 60})
+    {
+        Person person{1000.0 / fps};
+        person.feed("Walking", 1000);
+        double const start{person.timeMs};
+        while (person.feed(kFall, 1) != FallState::Fallen && person.timeMs < start + 2000.0)
+        {
+        }
+        EXPECT_GE(person.timeMs - start, 199.0) << fps;
+        EXPECT_LE(person.timeMs - start, 270.0) << fps;
+    }
+}
+
+TEST(FallFilter, OnePredictionIsNeverEnoughAtALowFrameRate)
+{
+    Person person{500.0};
+    person.feed("Walking", 2000);
+    EXPECT_EQ(person.feed(kFall, 1), FallState::Suspected);
+    EXPECT_EQ(person.feed(kFall, 1), FallState::Fallen);
 }
 
 TEST(FallFilter, ShortDisagreementDoesNotEndAFallButRecoveryDoes)
 {
-    FallFilter filter{};
-    feed(filter, kFall, 8);
-    EXPECT_EQ(feed(filter, kSitting, 5), FallState::Fallen);
-    EXPECT_NE(feed(filter, "Walking", 1), FallState::Fallen);
-    EXPECT_EQ(feed(filter, "Walking", 2), FallState::Normal);
+    Person person{};
+    person.feed(kFall, 320);
+    EXPECT_EQ(person.feed(kSitting, 200), FallState::Fallen);
+    EXPECT_NE(person.feed("Walking", 40), FallState::Fallen);
+    EXPECT_EQ(person.feed("Walking", 80), FallState::Normal);
+}
+
+TEST(FallFilter, LyingWithoutAFallIsReportedAfterAWhile)
+{
+    Person person{};
+    EXPECT_EQ(person.feed(kLying, 9900), FallState::Suspected);
+    EXPECT_EQ(person.feed(kLying, 200), FallState::OnGround);
+}
+
+TEST(FallFilter, GettingUpRestartsTheLyingTime)
+{
+    Person person{};
+    person.feed(kLying, 8000);
+    person.feed("Walking", 2500);
+    EXPECT_EQ(person.feed(kLying, 8000), FallState::Suspected);
+}
+
+TEST(FallFilter, MixedLabelsStillCountAsLying)
+{
+    Person person{};
+    FallState state{FallState::Normal};
+    for (int i{0}; i < 60; ++i)
+    {
+        person.feed(kLying, 120);
+        state = person.feed(kSitting, 80);
+    }
+    EXPECT_EQ(state, FallState::OnGround);
+}
+
+TEST(FallFilter, LyingIsNormalInARestZoneButFallsAreNot)
+{
+    Person person{};
+    EXPECT_EQ(person.feed(kLying, 60000, true), FallState::Normal);
+    // Rolling out of bed starts the lying time from zero.
+    EXPECT_EQ(person.feed(kLying, 5000), FallState::Suspected);
+    person.feed("Walking", 3000);
+    EXPECT_EQ(person.feed(kFall, 400, true), FallState::Fallen);
 }
 
 TEST(FallFilter, EachFallClassHasItsOwnLimit)
 {
     FallSettings settings{};
-    settings.requiredFrames     = 1;
+    settings.confirmMs          = 0.0;
+    settings.lyingAlertMs       = 0.0;
     settings.minFallConfidence  = 0.2F;
     settings.minLyingConfidence = 0.6F;
     FallFilter filter{};
-    EXPECT_EQ(filter.update(1, kFall, 0.5F, settings).state, FallState::Fallen);
-    EXPECT_EQ(filter.update(2, kLying, 0.5F, settings).state, FallState::Normal);
-    EXPECT_EQ(filter.update(3, kLying, 0.7F, settings).state, FallState::Fallen);
+    EXPECT_EQ(filter.update(1, kFall, 0.5F, 0.0, false, settings).state, FallState::Fallen);
+    EXPECT_EQ(filter.update(2, kLying, 0.5F, 0.0, false, settings).state, FallState::Normal);
+    EXPECT_EQ(filter.update(3, kLying, 0.7F, 0.0, false, settings).state, FallState::OnGround);
 }
 
 TEST(FallFilter, TracksAreIndependentAndForgotten)
 {
-    FallFilter filter{};
-    feed(filter, kFall, 8);
-    EXPECT_EQ(filter.update(2, "Walking", 0.9F, FallSettings{}).state, FallState::Normal);
-    filter.keepOnly({2});
-    EXPECT_EQ(filter.size(), 1U);
-    EXPECT_EQ(feed(filter, kFall, 1), FallState::Suspected);
+    Person person{};
+    person.feed(kFall, 320);
+    EXPECT_EQ(person.filter.update(2, "Walking", 0.9F, 0.0, false, person.settings).state,
+              FallState::Normal);
+    person.filter.keepOnly({2});
+    EXPECT_EQ(person.filter.size(), 1U);
+    EXPECT_EQ(person.feed(kFall, 40), FallState::Suspected);
 }
 
 TEST(FallFilter, DefaultsConfirmTheFallInTheDemo)

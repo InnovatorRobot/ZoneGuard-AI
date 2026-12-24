@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <iostream>
 #include <limits>
@@ -27,6 +28,28 @@ constexpr float kMinPredictedPoseScore{0.2F};
 
 // Failed frames in a row before a model is reported as not working.
 constexpr std::int32_t kMaxFailedFrames{5};
+
+// Longest step between two frames that tracking sees. After a longer gap (e.g.
+// a camera that reconnected) people have not been missing, only unseen, so
+// their tracks must not expire because of it.
+constexpr double kMaxFrameStepMs{1000.0};
+
+// The frame rate is measured over periods of this length.
+constexpr std::int64_t kFrameRatePeriodMs{3000};
+
+cv::Scalar zoneColor(ZoneType type)
+{
+    switch (type)
+    {
+        case ZoneType::Rest:
+            return {255, 128, 192};
+        case ZoneType::Ignore:
+            return {160, 160, 160};
+        case ZoneType::Monitor:
+            break;
+    }
+    return {255, 255, 0};
+}
 
 // 14-node graph (13 kept COCO joints + appended neck at index 13).
 std::array<std::pair<std::int32_t, std::int32_t>, 12> const kPoseEdges{{{0, 13},
@@ -332,7 +355,7 @@ void Pipeline::reset()
     consumed_cv_.notify_all();
 }
 
-void Pipeline::submit(cv::Mat const& bgrFrame)
+void Pipeline::submit(cv::Mat const& bgrFrame, std::int64_t timestampMs)
 {
     {
         std::unique_lock<std::mutex> lock{mutex_};
@@ -350,6 +373,7 @@ void Pipeline::submit(cv::Mat const& bgrFrame)
         }
         pending_     = bgrFrame;  // latest wins (drop mode); always set in no-drop mode
         has_pending_ = true;
+        pending_timestamp_ms_ = timestampMs;
     }
     cv_.notify_one();
 }
@@ -402,6 +426,67 @@ void Pipeline::setHealthCallback(HealthCallback callback)
 {
     std::lock_guard<std::mutex> lock{mutex_};
     health_callback_ = std::move(callback);
+}
+
+void Pipeline::setLowFrameRateCallback(FrameRateCallback callback)
+{
+    std::lock_guard<std::mutex> lock{mutex_};
+    low_frame_rate_callback_ = std::move(callback);
+}
+
+double Pipeline::elapsedSince(std::int64_t timestampMs)
+{
+    double const elapsedMs{has_last_frame_ ? static_cast<double>(timestampMs - last_frame_ms_)
+                                           : ActionRecognizer::kPoseIntervalMs};
+    has_last_frame_ = true;
+    last_frame_ms_  = timestampMs;
+    return std::clamp(elapsedMs, 1.0, kMaxFrameStepMs);
+}
+
+void Pipeline::updateFrameRate(std::int64_t timestampMs)
+{
+    std::int64_t const periodMs{timestampMs - rate_start_ms_};
+    if (rate_frames_ == 0 || periodMs < 0)
+    {
+        rate_start_ms_ = timestampMs;
+        rate_frames_   = 1;
+        return;
+    }
+    if (periodMs < kFrameRatePeriodMs)
+    {
+        ++rate_frames_;
+        return;
+    }
+
+    double const fps{rate_frames_ * 1000.0 / static_cast<double>(periodMs)};
+    rate_start_ms_ = timestampMs;
+    rate_frames_   = 1;
+
+    // One slow period can be a short hiccup.
+    slow_periods_ = (fps < kMinFrameRate) ? slow_periods_ + 1 : 0;
+    if (slow_periods_ >= 2 && !low_frame_rate_)
+    {
+        low_frame_rate_ = true;
+        reportFrameRate(fps);
+    }
+    else if (slow_periods_ == 0 && low_frame_rate_)
+    {
+        low_frame_rate_ = false;
+        reportFrameRate(0.0);
+    }
+}
+
+void Pipeline::reportFrameRate(double fps)
+{
+    FrameRateCallback callback;
+    {
+        std::lock_guard<std::mutex> lock{mutex_};
+        callback = low_frame_rate_callback_;
+    }
+    if (callback)
+    {
+        callback(fps);
+    }
 }
 
 void Pipeline::updateHealth(std::string const& failedStage,
@@ -466,6 +551,7 @@ void Pipeline::run()
     while (!stopped_.load())
     {
         cv::Mat frame{};
+        std::int64_t timestampMs{0};
         bool startClean{false};
         {
             std::unique_lock<std::mutex> lock{mutex_};
@@ -475,6 +561,7 @@ void Pipeline::run()
                 break;
             }
             frame        = pending_;
+            timestampMs  = pending_timestamp_ms_;
             has_pending_ = false;
             startClean   = std::exchange(reset_requested_, false);
         }
@@ -486,6 +573,13 @@ void Pipeline::run()
             tracker_     = makeTracker();
             fall_filter_ = FallFilter{};
             notifier_.reset();
+            has_last_frame_ = false;
+            rate_frames_    = 0;
+            slow_periods_   = 0;
+            if (std::exchange(low_frame_rate_, false))
+            {
+                reportFrameRate(0.0);
+            }
         }
 
         if (frame.empty())
@@ -493,9 +587,12 @@ void Pipeline::run()
             continue;
         }
 
+        updateFrameRate(timestampMs);
+        double const elapsedMs{elapsedSince(timestampMs)};
+
         std::int32_t numDetections{0};
         double inferenceMs{0.0};
-        cv::Mat const annotated{process(frame, numDetections, inferenceMs)};
+        cv::Mat const annotated{process(frame, elapsedMs, numDetections, inferenceMs)};
 
         FrameCallback frameCallback;
         StatsCallback statsCallback;
@@ -516,7 +613,10 @@ void Pipeline::run()
     }
 }
 
-cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, double& inferenceMs)
+cv::Mat Pipeline::process(cv::Mat const& bgr,
+                          double elapsedMs,
+                          std::int32_t& numDetections,
+                          double& inferenceMs)
 {
     cv::Mat canvas{bgr};  // shared until we draw; clone only if we annotate
 
@@ -562,7 +662,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
         // real detection are collapsed afterwards by pose-level NMS on the
         // trackInputs (the port's stand-in for the reference pose_nms), which
         // is what prevents duplicate boxes/tracks for one person.
-        tracker_.predict();
+        tracker_.predict(elapsedMs);
         for (Track const& track : tracker_.tracks())
         {
             cv::Vec4f const tlbr{track.toTlbr()};
@@ -598,7 +698,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
         {
             if (zone.enabled)
             {
-                drawZone(canvas, zone, bgr.size(), cv::Scalar(255, 255, 0), 2);
+                drawZone(canvas, zone, bgr.size(), zoneColor(zone.type), 2);
             }
         }
 
@@ -646,18 +746,25 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
 
                 cv::Vec4f const box{track.toTlbr()};
 
+                // Use the box center to place the person: a fallen body is
+                // horizontal, so its bottom edge is a poor proxy.
+                cv::Point2f const bodyPoint{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F};
+                ZoneMonitor::Coverage const coverage{monitor.coverageAt(bodyPoint, bgr.size())};
+                std::vector<std::string> const& areas{coverage.areas};
+
                 // Recognize the action once a full pose window is buffered.
                 // per-track action label (default "pending..").
                 std::string actionLabel{"pending.."};
                 cv::Scalar actionColor{0, 255, 0};
                 FallFilter::Status fall{};
-                if (action_loaded_ &&
-                    static_cast<std::int32_t>(track.keypointsList().size()) ==
-                        action_recognizer_.timeSteps())
+                std::deque<Pose> const poseWindow{
+                    track.poseWindow(action_recognizer_.timeSteps(),
+                                     ActionRecognizer::kPoseIntervalMs)};
+                if (action_loaded_ && !poseWindow.empty())
                 {
                     auto const tActStart{std::chrono::steady_clock::now()};
                     ActionRecognizer::Result const action{
-                        action_recognizer_.predict(track.keypointsList(), bgr.size())};
+                        action_recognizer_.predict(poseWindow, bgr.size())};
                     actionMs += std::chrono::duration<double, std::milli>(
                                     std::chrono::steady_clock::now() - tActStart)
                                     .count();
@@ -682,17 +789,15 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                         fall = fall_filter_.update(track.id(),
                                                    action.name,
                                                    action.confidence,
+                                                   track.clockMs(),
+                                                   coverage.lyingIsNormal,
                                                    fallSettings);
                     }
                 }
 
-                // A confirmed fall inside an enabled monitoring zone raises an alert. Use
-                // the box center: a fallen body is horizontal, so its bottom
-                // edge is a poor proxy for where the person actually is.
-                cv::Point2f const bodyPoint{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F};
-                std::vector<std::string> const areas{
-                    monitor.monitoredAreasAt(bodyPoint, bgr.size())};
-                bool const isAlert{fall.state == FallState::Fallen && !areas.empty()};
+                // A confirmed fall or long lie inside a monitored area raises an alert.
+                bool const isAlert{!areas.empty() && (fall.state == FallState::Fallen ||
+                                                      fall.state == FallState::OnGround)};
 
                 cv::Scalar const boxColor{isAlert ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0)};
                 cv::rectangle(
@@ -727,8 +832,10 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                                 cv::Scalar(0, 0, 255),
                                 2);
 
-                    // Raise a (debounced) notification for every zone the fall is in.
+                    // Raise a (debounced) notification for every zone the person is in.
                     Alert alert{};
+                    alert.type = (fall.state == FallState::Fallen) ? AlertType::Fall
+                                                                   : AlertType::PersonOnGround;
                     alert.trackId     = track.id();
                     alert.action      = fall.action;
                     alert.confidence  = fall.confidence;
@@ -761,9 +868,9 @@ cv::Mat Pipeline::process(cv::Mat const& bgr, std::int32_t& numDetections, doubl
                             actionColor,
                             1);
 
-                if (!track.keypointsList().empty())
+                if (Pose const* const pose{track.latestPose()}; pose != nullptr)
                 {
-                    drawPose(canvas, track.keypointsList().back());
+                    drawPose(canvas, *pose);
                 }
             }
         }
