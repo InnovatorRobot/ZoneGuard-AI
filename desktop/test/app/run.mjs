@@ -1,0 +1,303 @@
+// Drives the real app with the real engine and stand-in models, which see one
+// person falling in the middle of every bright picture. Needs ../build:
+//   npm run test:app            (without a screen: xvfb-run -a npm run test:app)
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { _electron } from 'playwright-core';
+import { makeAvi } from './avi.mjs';
+
+const here = import.meta.dirname;
+const root = resolve(here, '../..');
+const output = join(here, 'output');
+const folder = mkdtempSync(join(tmpdir(), 'zoneguard-app-'));
+const engine = resolve(process.env.ZONEGUARD_ENGINE ?? join(root, '../build/zoneguard-engine'));
+assert(existsSync(engine), `Build the engine first, it is not at ${engine}`);
+mkdirSync(output, { recursive: true });
+
+const picture = readFileSync(join(here, 'room.jpg'));
+const video = (name, seconds) => {
+  const path = join(folder, name);
+  writeFileSync(path, makeAvi(picture, { width: 756, height: 568, fps: 25, frames: seconds * 25 }));
+  return path;
+};
+const long = video('living-room.avi', 300);
+const short = video('short.avi', 3);
+
+// Chromium's sandbox works neither as root nor on GitHub's computers.
+const noSandbox = process.getuid?.() === 0 || !!process.env.CI;
+
+let app;
+let page;
+const errors = [];
+
+async function open(models = 'clean') {
+  app = await _electron.launch({
+    args: [...(noSandbox ? ['--no-sandbox'] : []), root],
+    colorScheme: null, // otherwise the theme is always light here
+    env: {
+      ...process.env,
+      ZONEGUARD_ENGINE: engine,
+      ZONEGUARD_MODELS_DIR: resolve(root, '../tests/data', models),
+      ZONEGUARD_SETTINGS: join(folder, 'settings.json'),
+      ZONEGUARD_USER_DATA: join(folder, 'user'),
+    },
+  });
+  page = await app.firstWindow();
+  watch(page);
+  await page.locator('.title-bar').waitFor();
+}
+function watch(window) {
+  window.setDefaultTimeout(10_000);
+  window.on('pageerror', (error) => errors.push(String(error)));
+  window.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+}
+
+const button = (name, where = page) => where.getByRole('button', { name, exact: true });
+const mode = (value, where = page) => where.locator(`.title-bar[data-mode="${value}"]`).waitFor();
+const text = (value, where = page) => where.getByText(value).first().waitFor();
+const shot = (name, where = page) =>
+  where.screenshot({ path: join(output, `${name}.png`), animations: 'disabled' });
+const saved = () => JSON.parse(readFileSync(join(folder, 'settings.json'), 'utf8'));
+const background = () =>
+  page.locator('.window').evaluate((element) => getComputedStyle(element).backgroundColor);
+async function start(path) {
+  await page.getByRole('radio', { name: 'Video file' }).click();
+  await page.getByLabel('Path of the video').fill(path);
+  await button('Start').click();
+}
+/** Clicks on the picture, in parts of its width and height. */
+async function click(x, y, options) {
+  const box = await page.getByTestId('picture').boundingBox();
+  await page.mouse.click(box.x + x * box.width, box.y + y * box.height, options);
+}
+async function eventually(check, what) {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  assert.fail(`Never happened: ${what}`);
+}
+async function step(name, action) {
+  try {
+    await action();
+    console.log(`ok   ${name}`);
+  } catch (error) {
+    await shot('failed').catch(() => {});
+    console.error(`FAIL ${name}`);
+    throw error;
+  }
+}
+
+try {
+  await step('missing models are explained and Start is off', async () => {
+    await open('nothing');
+    await mode('lost');
+    await text('Fall detection needs its models');
+    assert(await button('Start').isDisabled());
+    await shot('missing-models');
+    await app.close();
+  });
+
+  await step('a file that does not exist', async () => {
+    await open();
+    await mode('stopped');
+    await start(join(folder, 'missing.avi'));
+    await text('Cannot open source');
+    await mode('stopped');
+  });
+
+  await step('a video that ends', async () => {
+    await start(short);
+    await mode('alarm');
+    await button('Acknowledge').click();
+    await text('The video has ended.');
+  });
+
+  await step('a fall turns the bar red', async () => {
+    await start(long);
+    await mode('alarm');
+    await text(/^Full picture, Person \d+, \d\d:\d\d:\d\d/);
+    await page.locator('.person.alarm').waitFor();
+    await shot('alarm');
+  });
+
+  await step('the picture is really drawn', async () => {
+    const [red, green, blue] = await page.locator('canvas').evaluate((canvas) => {
+      const { data } = canvas.getContext('2d').getImageData(40, 40, 1, 1);
+      return [...data];
+    });
+    assert(red > 100 && green > 100 && blue > 80, `Not the test picture: ${red} ${green} ${blue}`);
+  });
+
+  await step('acknowledging in the mini window', async () => {
+    await button('Mini window').click();
+    let mini;
+    await eventually(() => (mini = app.windows().find((window) => window !== page)), 'mini window');
+    watch(mini);
+    await mode('alarm', mini);
+    await mini.locator('canvas').waitFor();
+    await shot('mini', mini);
+    const visible = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().filter((window) => window.isVisible()).length,
+      );
+    await eventually(async () => (await visible()) === 1, 'only the mini window is visible');
+    await button('Acknowledge', mini).click();
+    await mini.getByRole('status').waitFor();
+    await button('Back to full window', mini).click();
+    await eventually(() => app.windows().length === 1, 'the mini window is gone');
+  });
+
+  await step('drawing a zone in a corner ends the alerts', async () => {
+    await page.getByRole('radio', { name: 'Zones' }).click();
+    await button('Add zone').click();
+    for (const [x, y] of [[0.05, 0.1], [0.3, 0.1], [0.3, 0.4]]) await click(x, y);
+    await click(0.05, 0.4);
+    assert.equal(await page.locator('.handle').count(), 4);
+    await page.keyboard.press('Control+z');
+    assert.equal(await page.locator('.handle').count(), 3);
+    await click(0.05, 0.4);
+    await page.getByLabel('Name').fill('Window');
+    await shot('draw');
+    await button('Finish').click();
+    await text('Zone saved');
+    if (await button('Acknowledge').isVisible()) await button('Acknowledge').click();
+    await mode('monitoring');
+    await text('living-room.avi, 1 zone on');
+    await page.waitForTimeout(6000); // longer than the repeat time
+    await mode('monitoring');
+  });
+
+  await step('changing the shape, with crossing lines refused', async () => {
+    await page.getByRole('button', { name: /^Window/ }).click();
+    await button('Edit shape').click();
+    const picture = await page.getByTestId('picture').boundingBox();
+    const drag = async (index, x, y) => {
+      const handle = await page.locator('.handle').nth(index).boundingBox();
+      await page.mouse.move(handle.x + 14, handle.y + 14);
+      await page.mouse.down();
+      await page.mouse.move(picture.x + x * picture.width, picture.y + y * picture.height, { steps: 5 });
+      await page.mouse.up();
+    };
+    await drag(0, 0.5, 0.25);
+    await text('Lines can’t cross');
+    assert(await button('Finish').isDisabled());
+    await shot('crossing');
+    await button('Undo').click();
+    await drag(1, 0.95, 0.1);
+    await drag(2, 0.95, 0.95);
+    await drag(3, 0.05, 0.95); // now the person is inside
+    await click(0.3, 0.1);
+    assert.equal(await page.locator('.handle').count(), 5);
+    await page.locator('.handle').nth(1).click({ button: 'right' });
+    assert.equal(await page.locator('.handle').count(), 4);
+    await button('Finish').click();
+    await mode('alarm');
+    await text(/^Window, Person \d+, /);
+    await shot('zone-alarm');
+  });
+
+  await step('type, switch, delete and undo', async () => {
+    await page.getByRole('radio', { name: 'Ignore' }).click();
+    await eventually(() => page.getByRole('radio', { name: 'Ignore' }).isChecked(), 'ignored');
+    await button('Acknowledge').click();
+    await mode('monitoring');
+    await text('living-room.avi, full picture except ignored areas');
+    await page.getByRole('radio', { name: 'Monitor' }).click();
+    await page.getByRole('switch', { name: 'Window zone' }).click();
+    if (await button('Acknowledge').isVisible()) await button('Acknowledge').click();
+    await mode('zonesOff');
+    await button('Delete').click();
+    await text('No zones yet');
+    await button('Undo').click();
+    await page.getByRole('switch', { name: 'Window zone' }).waitFor();
+  });
+
+  await step('settings', async () => {
+    if (await button('Acknowledge').isVisible()) await button('Acknowledge').click();
+    await button('Settings').click();
+    await button('Send test alert').click();
+    const lying = page.getByLabel('Alert after lying for');
+    await lying.fill('99999');
+    await lying.press('Enter');
+    assert.equal(await lying.inputValue(), '3600');
+    await page.getByRole('switch', { name: 'Alarm sound' }).click();
+    for (const [name, color] of [['Dark', 'rgb(22, 23, 21)'], ['Light', 'rgb(241, 243, 240)']]) {
+      await page.getByRole('radio', { name }).click();
+      await eventually(async () => (await background()) === color, `${name} theme`);
+      await shot(`settings-${name.toLowerCase()}`);
+    }
+    await button('Close settings').click();
+    await page.getByRole('radio', { name: 'Alerts' }).click();
+    await text('Test alert');
+    await shot('alerts-light');
+  });
+
+  await step('monitoring goes on after the engine crashed', async () => {
+    const pid = () => execFileSync('pgrep', ['-P', String(app.process().pid), '-f', 'zoneguard-engine']);
+    const before = String(pid());
+    process.kill(Number(before), 'SIGKILL');
+    await mode('lost');
+    await shot('restarting');
+    await mode('zonesOff');
+    assert.notEqual(String(pid()), before);
+    await page.locator('canvas:not(.faded)').waitFor();
+  });
+
+  await step('closing asks while monitoring', async () => {
+    const answer = (response) =>
+      app.evaluate(({ dialog }, value) => {
+        dialog.showMessageBox = async () => ({ response: value, checkboxChecked: false });
+      }, response);
+    const visible = () =>
+      app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible());
+    await answer(2);
+    await button('Close').click();
+    await page.waitForTimeout(300);
+    assert(await visible());
+    await answer(0);
+    await button('Close').click();
+    await eventually(async () => !(await visible()), 'the window is hidden');
+    await app.evaluate(({ app: self }) => self.emit('second-instance'));
+    await eventually(visible, 'the window is back');
+  });
+
+  await step('zones can be drawn on the last picture after Stop', async () => {
+    await button('Stop').click();
+    await mode('stopped');
+    await page.getByRole('radio', { name: 'Zones' }).click();
+    await button('Add zone').click();
+    await page.locator('canvas').waitFor();
+    await button('Cancel').click();
+    await text('Choose what to monitor');
+  });
+
+  await step('closing while stopped ends everything, and all is saved', async () => {
+    const child = app.process();
+    const ended = new Promise((done) => child.once('exit', done));
+    await button('Close').click();
+    await ended;
+    const settings = saved();
+    const [zone] = Object.values(settings.zones).flat();
+    assert.equal(zone.name, 'Window');
+    assert.equal(zone.enabled, false);
+    assert.equal(settings.fall.lyingAlertMs, 3_600_000);
+    assert.equal(settings.alerts.sound, false);
+    await open();
+    await mode('stopped');
+    const path = page.getByLabel('Path of the video');
+    await eventually(async () => (await path.inputValue()) === long, 'the last video is filled in');
+    assert.equal(await background(), 'rgb(241, 243, 240)');
+    await shot('start-light');
+    await app.close();
+  });
+
+  assert.deepEqual(errors, []);
+  console.log('All steps passed');
+} finally {
+  await app?.close().catch(() => {});
+  rmSync(folder, { recursive: true, force: true });
+}

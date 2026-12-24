@@ -349,6 +349,12 @@ void Pipeline::setFrameCallback(FrameCallback callback)
     frame_callback_ = std::move(callback);
 }
 
+void Pipeline::setResultCallback(ResultCallback callback)
+{
+    std::lock_guard<std::mutex> lock{mutex_};
+    result_callback_ = std::move(callback);
+}
+
 void Pipeline::setStatsCallback(StatsCallback callback)
 {
     std::lock_guard<std::mutex> lock{mutex_};
@@ -550,20 +556,32 @@ void Pipeline::run()
         std::int32_t numDetections{0};
         double inferenceMs{0.0};
         std::vector<std::int32_t> alarmZoneIds{};
-        cv::Mat const annotated{
-            process(frame, elapsedMs, numDetections, inferenceMs, alarmZoneIds)};
+        std::vector<Person> people{};
 
         FrameCallback frameCallback;
+        ResultCallback resultCallback;
         StatsCallback statsCallback;
         {
             std::lock_guard<std::mutex> lock{mutex_};
-            frameCallback = frame_callback_;
-            statsCallback = stats_callback_;
+            frameCallback  = frame_callback_;
+            resultCallback = result_callback_;
+            statsCallback  = stats_callback_;
         }
+        cv::Mat const annotated{process(frame,
+                                        elapsedMs,
+                                        static_cast<bool>(frameCallback),
+                                        numDetections,
+                                        inferenceMs,
+                                        people,
+                                        alarmZoneIds)};
 
         if (frameCallback)
         {
             frameCallback(annotated, alarmZoneIds);
+        }
+        if (resultCallback)
+        {
+            resultCallback(frame, people, alarmZoneIds);
         }
         if (statsCallback)
         {
@@ -574,8 +592,10 @@ void Pipeline::run()
 
 cv::Mat Pipeline::process(cv::Mat const& bgr,
                           double elapsedMs,
+                          bool draw,
                           std::int32_t& numDetections,
                           double& inferenceMs,
+                          std::vector<Person>& people,
                           std::vector<std::int32_t>& alarmZoneIds)
 {
     cv::Mat canvas{bgr};  // shared until we draw; clone only if we annotate
@@ -651,7 +671,10 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         // part of inferenceMs above, so it is reported separately below.
         double actionMs{0.0};
 
-        canvas = bgr.clone();
+        if (draw)
+        {
+            canvas = bgr.clone();
+        }
 
         if (pose_loaded_)
         {
@@ -750,31 +773,23 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 bool const isAlert{!areas.empty() && (fall.state == FallState::Fallen ||
                                                       fall.state == FallState::OnGround)};
 
-                cv::Scalar const boxColor{isAlert ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0)};
-                cv::rectangle(
-                    canvas,
-                    cv::Point(static_cast<std::int32_t>(box[0]), static_cast<std::int32_t>(box[1])),
-                    cv::Point(static_cast<std::int32_t>(box[2]), static_cast<std::int32_t>(box[3])),
-                    boxColor,
-                    2);
+                float const frameWidth{static_cast<float>(bgr.cols)};
+                float const frameHeight{static_cast<float>(bgr.rows)};
+                people.push_back({track.id(),
+                                  cv::Rect2f{box[0] / frameWidth,
+                                             box[1] / frameHeight,
+                                             (box[2] - box[0]) / frameWidth,
+                                             (box[3] - box[1]) / frameHeight},
+                                  isAlert});
 
+                std::string areaNames{};
                 if (isAlert)
                 {
-                    std::string areaNames{};
                     for (ZoneMonitor::Area const& area : areas)
                     {
                         areaNames += (areaNames.empty() ? "" : ", ") + area.name;
                         alarmZoneIds.push_back(area.zoneId);
                     }
-                    cv::putText(canvas,
-                                cv::format("ALERT: %s", areaNames.c_str()),
-                                cv::Point(static_cast<std::int32_t>(box[0]),
-                                          static_cast<std::int32_t>(box[1]) - 8),
-                                cv::FONT_HERSHEY_COMPLEX,
-                                0.5,
-                                cv::Scalar(0, 0, 255),
-                                2);
-
                     // Raise a (debounced) notification for every zone the person is in.
                     Alert alert{};
                     alert.type = (fall.state == FallState::Fallen) ? AlertType::Fall
@@ -791,6 +806,29 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                         alert.zoneName = area.name;
                         notifier_.notify(alert);
                     }
+                }
+
+                if (!draw)
+                {
+                    continue;
+                }
+
+                cv::rectangle(
+                    canvas,
+                    cv::Point(static_cast<std::int32_t>(box[0]), static_cast<std::int32_t>(box[1])),
+                    cv::Point(static_cast<std::int32_t>(box[2]), static_cast<std::int32_t>(box[3])),
+                    isAlert ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0),
+                    2);
+                if (isAlert)
+                {
+                    cv::putText(canvas,
+                                cv::format("ALERT: %s", areaNames.c_str()),
+                                cv::Point(static_cast<std::int32_t>(box[0]),
+                                          static_cast<std::int32_t>(box[1]) - 8),
+                                cv::FONT_HERSHEY_COMPLEX,
+                                0.5,
+                                cv::Scalar(0, 0, 255),
+                                2);
                 }
 
                 cv::Point2f const trackCenter{track.center()};
@@ -818,7 +856,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 }
             }
         }
-        else
+        else if (draw)
         {
             for (Detection const& detection : detections)
             {

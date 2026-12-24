@@ -2,8 +2,11 @@
 #define ZoneGuardAI_UI_SETTINGS_STORE_H_
 
 #include <map>
+#include <optional>
 #include <vector>
 
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QString>
 
 #include "core/fall_filter.h"
@@ -25,6 +28,12 @@ struct AppSettings
     Core::FallSettings fall{};
     std::map<QString, std::vector<Core::Zone>> zones{};  // by Vision::sourceKey
 };
+
+/** A zone in the form used in the settings file. */
+QJsonObject zoneToJson(Core::Zone const& zone);
+
+/** The opposite of `zoneToJson`; nothing when a part is missing or invalid. */
+std::optional<Core::Zone> zoneFromJson(QJsonValue const& value);
 
 /** Reads and writes the settings as a versioned JSON file. */
 class SettingsStore

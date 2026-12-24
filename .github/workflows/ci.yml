@@ -44,7 +44,7 @@ jobs:
             flags: -fsanitize=thread
             # Fixed addresses, which ThreadSanitizer needs on recent kernels.
             # Qt is not built for ThreadSanitizer, so only the core is checked.
-            run: setarch -R ctest -E ui_tests
+            run: setarch -R ctest -E 'ui_tests|engine_tests'
     env:
       LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/lsan.supp
       TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/tsan.supp
@@ -91,7 +91,48 @@ jobs:
         run: |
           cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
           # Generates the Qt moc files that the sources include.
-          cmake --build build --target zoneguard_ui_autogen
-          git ls-files 'src/core/*.cpp' 'src/vision/*.cpp' | xargs -P"$(nproc)" -n1 \
+          cmake --build build --target zoneguard_vision_autogen zoneguard_engine_lib_autogen
+          # NewDeleteLeaks reports Qt's own invokeMethod; the memory checks find real leaks.
+          git ls-files 'src/core/*.cpp' 'src/vision/*.cpp' 'src/engine/*.cpp' src/ui/src/settings_store.cpp | xargs -P"$(nproc)" -n1 \
             clang-tidy -p build --quiet --warnings-as-errors='*' \
-            --checks='-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions'
+            --checks='-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions,-clang-analyzer-cplusplus.NewDeleteLeaks'
+
+  desktop:
+    name: Electron app
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Check the interface
+        working-directory: desktop
+        run: |
+          npm ci
+          npx install-electron
+          npm run check
+          npm test
+      - name: Install dependencies
+        # Package mirrors are sometimes very slow; fail early instead of hanging.
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends qt6-base-dev libopencv-dev xvfb
+      - name: Build the engine
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j"$(nproc)" --target zoneguard-engine
+      - name: Test the app with the engine
+        working-directory: desktop
+        run: xvfb-run -a -s "-screen 0 1440x960x24" npm run test:app
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-screenshots
+          path: desktop/test/app/output
+          if-no-files-found: ignore

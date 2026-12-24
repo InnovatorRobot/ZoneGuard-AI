@@ -1,0 +1,321 @@
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import {
+  app,
+  type BrowserWindow,
+  dialog,
+  ipcMain,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  Menu,
+  nativeImage,
+  nativeTheme,
+  Notification,
+  powerSaveBlocker,
+  Tray,
+} from 'electron';
+import { type Mode, modeOf, notMonitoringReason } from '../shared/status';
+import type { Alert, AppState, Command } from '../shared/types';
+import { Engine } from './engine';
+import { isTheme, loadPrefs, savePrefs } from './prefs';
+import { Store } from './store';
+import { createMainWindow, createMiniWindow, FrameFeed } from './windows';
+
+// Not "ZoneGuard-AI": that folder holds the settings, not the browser's files.
+app.setName('ZoneGuard');
+app.setPath('userData', process.env['ZONEGUARD_USER_DATA'] ?? join(app.getPath('appData'), 'ZoneGuard'));
+if (process.platform === 'win32') app.setAppUserModelId('com.innovatorrobot.zoneguard');
+
+if (app.requestSingleInstanceLock()) {
+  void app.whenReady().then(run);
+} else {
+  app.quit(); // the running app comes to the front instead
+}
+
+function enginePath(): string {
+  const name = process.platform === 'win32' ? 'zoneguard-engine.exe' : 'zoneguard-engine';
+  const own = process.env['ZONEGUARD_ENGINE'];
+  if (own) return resolve(own);
+  return app.isPackaged
+    ? join(process.resourcesPath, 'engine', name)
+    : resolve(app.getAppPath(), '..', 'build', name);
+}
+
+function run(): void {
+  const resources = join(app.getAppPath(), 'resources');
+  const image = (name: string) => nativeImage.createFromPath(join(resources, `${name}.png`));
+
+  const prefsPath = join(app.getPath('userData'), 'window.json');
+  const prefs = loadPrefs(prefsPath);
+  nativeTheme.themeSource = prefs.theme === 'auto' ? 'system' : prefs.theme;
+
+  let main: BrowserWindow;
+  let mini: BrowserWindow | null = null;
+  const feeds = new Map<number, FrameFeed>();
+  let lastFrame: Parameters<FrameFeed['push']> | null = null;
+  let quitting = false;
+
+  const windows = () => [main, mini].filter((window) => window && !window.isDestroyed());
+  const store = new Store(prefs.theme, Notification.isSupported(), {
+    changed(state) {
+      for (const window of windows()) window!.webContents.send('state', state);
+      onState(state);
+    },
+    command: (command) => engine.send(command),
+    alerted: (alert, repeated) => announce(alert, repeated),
+  });
+  const engine = new Engine(enginePath(), {
+    message: (message) => store.onEngineMessage(message),
+    frame(details, jpeg) {
+      if (store.state.phase !== 'running') return;
+      lastFrame = [details, jpeg];
+      for (const feed of feeds.values()) feed.push(details, jpeg);
+    },
+    down: (failed) => store.onEngineDown(failed),
+  });
+
+  // --- Alerts ---
+
+  const shown = new Set<Notification>(); // else they are collected and lose their click
+  function announce(alert: Alert, repeated: boolean): void {
+    const { settings } = store.state;
+    if (settings.sound && !main.isDestroyed()) main.webContents.send('alarm');
+    if (!settings.desktop || repeated || !Notification.isSupported()) return;
+    const urgent = alert.kind === 'fall' || alert.kind === 'ground';
+    const notification = new Notification({
+      title: alert.title,
+      body: alert.detail,
+      icon: image(urgent ? 'tray-alarm@2x' : 'icon'),
+      silent: true, // the app has its own alarm sound
+      urgency: urgent ? 'critical' : 'normal',
+      timeoutType: urgent ? 'never' : 'default',
+    });
+    shown.add(notification);
+    notification.on('click', showMain);
+    notification.on('close', () => shown.delete(notification));
+    notification.show();
+  }
+
+  // --- Tray and power ---
+
+  const LABELS: Record<Mode, string> = {
+    alarm: 'Alert, not acknowledged',
+    lost: 'Not monitoring',
+    slow: 'Monitoring, slow video',
+    zonesOff: 'All zones off',
+    monitoring: 'Monitoring',
+    connecting: 'Connecting…',
+    stopped: 'Stopped',
+  };
+  const ICONS: Record<Mode, string> = {
+    alarm: 'tray-alarm',
+    lost: 'tray-lost',
+    slow: 'tray-lost',
+    zonesOff: 'tray-lost',
+    monitoring: 'tray-monitoring',
+    connecting: 'tray-stopped',
+    stopped: 'tray-stopped',
+  };
+  let tray: Tray | null = null;
+  try {
+    tray = new Tray(image('tray-stopped'));
+    tray.on('click', showMain);
+  } catch {
+    // Some desktops have no tray; closing the window then still asks first.
+  }
+  let trayMode: Mode | '' = '';
+  let blocker = -1;
+  let sourceKey = '';
+
+  function onState(state: AppState): void {
+    if (state.sourceKey !== sourceKey) {
+      sourceKey = state.sourceKey;
+      lastFrame = null;
+      for (const feed of feeds.values()) feed.clear();
+    }
+    if (state.phase !== 'running') for (const feed of feeds.values()) feed.clear();
+
+    // A computer that goes to sleep watches nobody.
+    const awake = blocker >= 0;
+    if (store.monitoring && !awake) blocker = powerSaveBlocker.start('prevent-app-suspension');
+    if (!store.monitoring && awake) {
+      powerSaveBlocker.stop(blocker);
+      blocker = -1;
+    }
+
+    const mode = modeOf(state);
+    if (!tray || mode === trayMode) return;
+    trayMode = mode;
+    tray.setImage(image(ICONS[mode]));
+    tray.setToolTip(`ZoneGuard: ${LABELS[mode]}`);
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: LABELS[mode], enabled: false },
+        { type: 'separator' },
+        { label: 'Open ZoneGuard', click: showMain },
+        { label: 'Acknowledge', visible: mode === 'alarm', click: () => store.acknowledge() },
+        {
+          label: store.monitoring ? 'Stop monitoring and quit' : 'Quit',
+          click: () => app.quit(),
+        },
+      ]),
+    );
+  }
+
+  // --- Windows ---
+
+  function remember(window: BrowserWindow, key: 'main' | 'mini'): void {
+    prefs[key] = window.getNormalBounds();
+    savePrefs(prefsPath, prefs);
+  }
+
+  function addFeed(window: BrowserWindow): void {
+    const { id } = window.webContents;
+    const feed = new FrameFeed(window);
+    feeds.set(id, feed);
+    window.on('closed', () => feeds.delete(id));
+  }
+
+  function showMain(): void {
+    if (mini) {
+      const window = mini;
+      mini = null;
+      remember(window, 'mini');
+      window.destroy();
+    }
+    if (main.isMinimized()) main.restore();
+    main.show();
+    main.focus();
+  }
+
+  function showMini(): void {
+    if (mini) return;
+    const window = createMiniWindow(prefs.mini);
+    mini = window;
+    addFeed(window);
+    window.once('ready-to-show', () => {
+      if (window.isDestroyed()) return;
+      window.show();
+      main.hide();
+    });
+    window.on('close', (event) => {
+      if (quitting) return;
+      event.preventDefault();
+      showMain();
+    });
+  }
+
+  let asking = false;
+  async function onCloseMain(): Promise<void> {
+    if (!store.monitoring) {
+      app.quit();
+      return;
+    }
+    if (asking) return;
+    asking = true;
+    const { response } = await dialog.showMessageBox(main, {
+      type: 'question',
+      message: 'Keep monitoring in the background?',
+      detail:
+        'Alerts still sound while the window is closed. Open ZoneGuard again to get the window back.',
+      buttons: ['Keep monitoring', 'Stop and quit', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    asking = false;
+    if (response === 0) main.hide();
+    if (response === 1) app.quit();
+  }
+
+  main = createMainWindow(prefs.main);
+  addFeed(main);
+  main.once('ready-to-show', () => main.show());
+  for (const name of ['maximize', 'unmaximize'] as const) {
+    main.on(name as 'maximize', () => main.webContents.send('maximized', main.isMaximized()));
+  }
+  main.on('close', (event) => {
+    remember(main, 'main');
+    if (quitting) return;
+    event.preventDefault();
+    void onCloseMain();
+  });
+
+  app.on('second-instance', showMain);
+  app.on('activate', showMain);
+  app.on('window-all-closed', () => {}); // `before-quit` decides when it ends
+  app.on('before-quit', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    quitting = true;
+    void engine.quit().finally(() => app.quit());
+  });
+
+  // --- What the windows may ask for ---
+
+  const commands: { [K in keyof Command]: (...args: Command[K]) => void } = {
+    start: (source) => {
+      if (typeof source === 'string') store.start(source.trim());
+    },
+    stop: () => store.stop(),
+    // The engine checks zones and settings and answers with what it uses.
+    setZones: (zones) => {
+      if (Array.isArray(zones)) store.setZones(zones);
+    },
+    setSettings: (settings) => store.setSettings(settings),
+    setTheme: (theme) => {
+      if (!isTheme(theme)) return;
+      prefs.theme = theme;
+      savePrefs(prefsPath, prefs);
+      nativeTheme.themeSource = theme === 'auto' ? 'system' : theme;
+      store.setTheme(theme);
+    },
+    acknowledge: () => store.acknowledge(),
+    clearAlerts: () => store.clearAlerts(),
+    testAlert: () => store.testAlert(),
+    openMini: showMini,
+    closeMini: showMain,
+    minimize: () => main.minimize(),
+    toggleMaximize: () => (main.isMaximized() ? main.unmaximize() : main.maximize()),
+    close: () => main.close(),
+  };
+  const isOurs = ({ sender, senderFrame }: IpcMainEvent | IpcMainInvokeEvent) =>
+    feeds.has(sender.id) && senderFrame === sender.mainFrame;
+
+  ipcMain.on('command', (event, name: string, args: unknown[]) => {
+    if (!isOurs(event) || !Object.hasOwn(commands, name) || !Array.isArray(args)) return;
+    (commands[name as keyof Command] as (...values: unknown[]) => void)(...args);
+  });
+  ipcMain.on('frame-done', (event) => {
+    if (isOurs(event)) feeds.get(event.sender.id)?.done();
+  });
+  ipcMain.on('frames-wanted', (event) => {
+    if (!isOurs(event)) return;
+    const feed = feeds.get(event.sender.id);
+    if (lastFrame) feed?.push(...lastFrame);
+    feed?.done();
+  });
+  ipcMain.handle('state', (event) => (isOurs(event) ? store.state : null));
+  ipcMain.handle('choose-video', async (event) => {
+    if (!isOurs(event)) return null;
+    const { filePaths } = await dialog.showOpenDialog(main, {
+      title: 'Open video file',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Video files', extensions: ['mp4', 'avi', 'mov', 'mkv', 'webm', 'm4v'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    });
+    return filePaths[0] ?? null;
+  });
+
+  onState(store.state);
+  engine.start();
+  if (!existsSync(enginePath())) {
+    console.error(`The detection program is missing: ${enginePath()}. Build it first, see README.`);
+  }
+  // Written for a person who reads the log, not only for the title bar.
+  if (process.env['ZONEGUARD_LOG']) {
+    setInterval(() => console.error('status:', modeOf(store.state), notMonitoringReason(store.state)), 5000);
+  }
+}
