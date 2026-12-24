@@ -321,6 +321,17 @@ void Pipeline::stop()
     }
 }
 
+void Pipeline::reset()
+{
+    {
+        std::lock_guard<std::mutex> lock{mutex_};
+        pending_.release();
+        has_pending_     = false;
+        reset_requested_ = true;
+    }
+    consumed_cv_.notify_all();
+}
+
 void Pipeline::submit(cv::Mat const& bgrFrame)
 {
     {
@@ -455,6 +466,7 @@ void Pipeline::run()
     while (!stopped_.load())
     {
         cv::Mat frame{};
+        bool startClean{false};
         {
             std::unique_lock<std::mutex> lock{mutex_};
             cv_.wait(lock, [this] { return has_pending_ || stopped_.load(); });
@@ -464,9 +476,17 @@ void Pipeline::run()
             }
             frame        = pending_;
             has_pending_ = false;
+            startClean   = std::exchange(reset_requested_, false);
         }
         // Wake a capture thread blocked in submit() (no-drop/backpressure mode).
         consumed_cv_.notify_one();
+
+        if (startClean)
+        {
+            tracker_     = makeTracker();
+            fall_filter_ = FallFilter{};
+            notifier_.reset();
+        }
 
         if (frame.empty())
         {

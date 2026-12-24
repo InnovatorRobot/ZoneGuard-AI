@@ -57,6 +57,7 @@ ZoneGuard-AI/
 │   ├── vision/
 │   │   └── frame_source.*  # threaded camera/file/RTSP capture
 │   └── ui/
+│       ├── alert_notifier.* # alarm sound + desktop notification
 │       ├── video_widget.*  # QPainter frame + overlay rendering
 │       └── main_window.*   # controls + status bar
 ├── models/onnx/            # exported ONNX models + manifests
@@ -73,6 +74,8 @@ Prerequisites:
 - C++17 compiler
 - **Qt6 or Qt5** (Widgets)
 - **OpenCV 4**
+- **Qt Multimedia** (optional, plays the alarm sound; without it only the system
+  beep is used). On Ubuntu: `qt6-multimedia-dev` or `qtmultimedia5-dev`
 
 Notes:
 
@@ -104,6 +107,15 @@ Enter a **source** in the toolbar:
 - stream URL: `rtsp://...` or `http://...`
 
 Then press **Start**.
+
+### Alerts and lost cameras
+
+Alerts play an alarm sound and show a desktop notification. Use **Send test
+alert** to check that you can hear and see them on your computer.
+
+A camera or stream that stops or freezes is reopened automatically. While it is
+down, a red banner says that nobody is being monitored, and after 30 seconds an
+alert is raised.
 
 ### Fall confirmation
 

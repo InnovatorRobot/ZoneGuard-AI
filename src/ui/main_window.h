@@ -21,6 +21,7 @@ class Pipeline;
 }  // namespace Core
 }  // namespace ZoneGuardAI
 
+class QCheckBox;
 class QLineEdit;
 class QPushButton;
 class QLabel;
@@ -32,6 +33,7 @@ namespace ZoneGuardAI
 {
 namespace UI
 {
+class AlertNotifier;
 class VideoWidget;
 
 /**
@@ -65,6 +67,10 @@ class MainWindow : public QMainWindow
     void onClearAlerts();
     void onCooldownChanged(int seconds);
     void onFallSettingsChanged();
+    void onConnectionLost();
+    void onOffline();
+    void onReconnected(qint64 outageMs);
+    void onTestAlert();
 
  private:
     void setRunningState(bool running);
@@ -72,6 +78,9 @@ class MainWindow : public QMainWindow
     void refreshZoneList();
     void updateZoneHint();
     void onHealth(QString const& problem);
+    void updateBanner();
+    void updateNotifierHint();
+    void addAlert(QString const& text);
 
     std::unique_ptr<Vision::FrameSource> source_;
     std::unique_ptr<Core::Pipeline> pipeline_;
@@ -91,6 +100,11 @@ class MainWindow : public QMainWindow
     QPushButton* finish_zone_button_{nullptr};
     QPushButton* cancel_zone_button_{nullptr};
     QPushButton* delete_zone_button_{nullptr};
+    AlertNotifier* notifier_{nullptr};
+    QCheckBox* sound_check_{nullptr};
+    QCheckBox* desktop_check_{nullptr};
+    QPushButton* test_alert_button_{nullptr};
+    QLabel* notifier_hint_label_{nullptr};
     QListWidget* alerts_list_{nullptr};
     QPushButton* clear_alerts_button_{nullptr};
     QSpinBox* cooldown_spin_{nullptr};
@@ -100,7 +114,9 @@ class MainWindow : public QMainWindow
 
     std::vector<Core::Zone> zones_{};
     bool models_ready_{false};
-    bool healthy_{true};
+    // Reasons why falls cannot be detected right now; empty when all is well.
+    QString model_problem_{};
+    QString camera_problem_{};
     bool running_{false};
     bool editing_zones_{false};
 };

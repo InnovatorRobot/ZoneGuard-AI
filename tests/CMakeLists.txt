@@ -12,6 +12,7 @@ include(GoogleTest)
 add_executable(core_tests
     zone_test.cpp
     fall_filter_test.cpp
+    notification_test.cpp
     tracker_test.cpp
     pipeline_test.cpp
 )
@@ -20,7 +21,7 @@ target_compile_definitions(core_tests PRIVATE
 )
 target_link_libraries(core_tests PRIVATE zoneguard_core GTest::gtest_main)
 
-add_executable(ui_tests main_window_test.cpp)
+add_executable(ui_tests main_window_test.cpp frame_source_test.cpp)
 target_compile_definitions(ui_tests PRIVATE
     ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )

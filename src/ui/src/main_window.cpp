@@ -1,5 +1,6 @@
 #include "ui/main_window.h"
 
+#include <QCheckBox>
 #include <QDateTime>
 #include <QDockWidget>
 #include <QFileDialog>
@@ -21,6 +22,7 @@
 #include <opencv2/opencv.hpp>
 
 #include "core/pipeline.h"
+#include "ui/alert_notifier.h"
 #include "ui/video_widget.h"
 #include "vision/frame_source.h"
 
@@ -133,7 +135,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     zones_group_layout->addLayout(zone_buttons);
 
     auto* settings_group{new QGroupBox(tr("Settings"), panel)};
-    auto* settings_layout{new QFormLayout(settings_group)};
+    auto* settings_group_layout{new QVBoxLayout(settings_group)};
+    auto* settings_layout{new QFormLayout{}};
+    settings_group_layout->addLayout(settings_layout);
     cooldown_spin_ = new QSpinBox(settings_group);
     cooldown_spin_->setRange(0, 600);
     cooldown_spin_->setValue(5);
@@ -165,6 +169,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
                                            confidence_tip,
                                            100,
                                            qRound(fall_defaults.minLyingConfidence * 100.0F));
+
+    notifier_      = new AlertNotifier(this);
+    sound_check_   = new QCheckBox(tr("Alarm sound"), settings_group);
+    desktop_check_ = new QCheckBox(tr("Desktop notification"), settings_group);
+    sound_check_->setChecked(true);
+    desktop_check_->setChecked(true);
+    test_alert_button_   = new QPushButton(tr("Send test alert"), settings_group);
+    notifier_hint_label_ = new QLabel(settings_group);
+    notifier_hint_label_->setObjectName(QStringLiteral("notifierHint"));
+    settings_group_layout->addWidget(sound_check_);
+    settings_group_layout->addWidget(desktop_check_);
+    settings_group_layout->addWidget(test_alert_button_);
+    settings_group_layout->addWidget(notifier_hint_label_);
+    updateNotifierHint();
 
     auto* alerts_group{new QGroupBox(tr("Alerts"), panel)};
     auto* alerts_layout{new QVBoxLayout(alerts_group)};
@@ -199,11 +217,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         {
             missing << QString::fromStdString(path);
         }
-        problem_banner_->setText(
+        model_problem_ =
             tr("Fall detection is unavailable. These models could not be loaded:\n%1\n"
                "Add the files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
-                .arg(missing.join(QLatin1Char('\n'))));
-        problem_banner_->show();
+                .arg(missing.join(QLatin1Char('\n')));
+        updateBanner();
         start_stop_button_->setEnabled(false);
         status_label_->setText(tr("Not monitoring: models missing"));
     }
@@ -248,6 +266,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
     connect(source_.get(), &FrameSource::fpsUpdated, this, &MainWindow::onFps);
     connect(source_.get(), &FrameSource::sourceEnded, this, &MainWindow::onSourceEnded);
+    connect(source_.get(), &FrameSource::connectionLost, this, &MainWindow::onConnectionLost);
+    connect(source_.get(), &FrameSource::offline, this, &MainWindow::onOffline);
+    connect(source_.get(), &FrameSource::reconnected, this, &MainWindow::onReconnected);
     connect(source_.get(), &FrameSource::errorOccurred, this, &MainWindow::onError);
 
     connect(start_stop_button_.get(), &QPushButton::clicked, this, &MainWindow::onStartStop);
@@ -261,6 +282,20 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(delete_zone_button_, &QPushButton::clicked, this, &MainWindow::onDeleteZone);
     connect(zone_list_, &QListWidget::itemChanged, this, &MainWindow::onZoneItemChanged);
     connect(clear_alerts_button_, &QPushButton::clicked, this, &MainWindow::onClearAlerts);
+    connect(test_alert_button_, &QPushButton::clicked, this, &MainWindow::onTestAlert);
+    connect(sound_check_, &QCheckBox::toggled, this, [this](bool enabled) {
+        notifier_->setSoundEnabled(enabled);
+        updateNotifierHint();
+    });
+    connect(desktop_check_, &QCheckBox::toggled, this, [this](bool enabled) {
+        notifier_->setDesktopEnabled(enabled);
+        updateNotifierHint();
+    });
+    connect(notifier_, &AlertNotifier::activated, this, [this] {
+        showNormal();
+        raise();
+        activateWindow();
+    });
     connect(cooldown_spin_,
             QOverload<int>::of(&QSpinBox::valueChanged),
             this,
@@ -322,6 +357,8 @@ void MainWindow::onStartStop()
     }
 
     status_label_->setText(tr("Opening %1...").arg(source_text));
+    // People tracked in the previous video must not carry over.
+    pipeline_->reset();
     if (source_->start(source_text))
     {
         // Video files: process every frame (no drop) so the tracker sees small
@@ -339,6 +376,10 @@ void MainWindow::onStartStop()
 
 void MainWindow::onSourceEnded()
 {
+    if (!running_)
+    {
+        return;  // queued before the user pressed Stop
+    }
     setRunningState(false);
     status_label_->setText(tr("Source ended"));
     fps_label_->setText(tr("FPS: --"));
@@ -370,7 +411,7 @@ void MainWindow::onFps(double fps)
 
 void MainWindow::onStats(std::int32_t numDetections, double inferenceMs)
 {
-    if (running_ && healthy_)
+    if (running_ && model_problem_.isEmpty() && camera_problem_.isEmpty())
     {
         status_label_->setText(
             tr("Running - %1 person(s), %2 ms").arg(numDetections).arg(inferenceMs, 0, 'f', 1));
@@ -379,22 +420,92 @@ void MainWindow::onStats(std::int32_t numDetections, double inferenceMs)
 
 void MainWindow::onHealth(QString const& problem)
 {
-    healthy_ = problem.isEmpty();
-    problem_banner_->setVisible(!healthy_);
-    if (!healthy_)
+    model_problem_ =
+        problem.isEmpty() ? QString{} : tr("Fall detection is not working. %1.").arg(problem);
+    if (!problem.isEmpty())
     {
-        problem_banner_->setText(tr("Fall detection is not working. %1.").arg(problem));
         status_label_->setText(tr("Not monitoring: %1").arg(problem));
     }
+    updateBanner();
+}
+
+void MainWindow::onConnectionLost()
+{
+    if (!running_)
+    {
+        return;  // queued before the user pressed Stop
+    }
+    camera_problem_ = tr("Not monitoring: the camera connection was lost. Reconnecting...");
+    status_label_->setText(tr("Reconnecting..."));
+    fps_label_->setText(tr("FPS: --"));
+    updateBanner();
+}
+
+void MainWindow::onOffline()
+{
+    if (!running_)
+    {
+        return;
+    }
+    addAlert(tr("Camera offline: nobody is being monitored"));
+}
+
+void MainWindow::onReconnected(qint64 outageMs)
+{
+    // After a short gap the same people are still there, so keep their history:
+    // the gap may have been in the middle of a fall.
+    constexpr qint64 kKeepTracksMs{5000};
+    if (outageMs > kKeepTracksMs)
+    {
+        pipeline_->reset();
+    }
+    camera_problem_.clear();
+    if (running_)
+    {
+        status_label_->setText(tr("Camera connected again"));
+    }
+    updateBanner();
+}
+
+void MainWindow::updateBanner()
+{
+    QStringList problems{};
+    for (QString const& problem : {model_problem_, camera_problem_})
+    {
+        if (!problem.isEmpty())
+        {
+            problems << problem;
+        }
+    }
+    problem_banner_->setText(problems.join(QLatin1Char('\n')));
+    problem_banner_->setVisible(!problems.isEmpty());
+}
+
+void MainWindow::onTestAlert()
+{
+    addAlert(tr("Test alert"));
+}
+
+void MainWindow::updateNotifierHint()
+{
+    QString const problem{notifier_->problem()};
+    notifier_hint_label_->setText(problem);
+    notifier_hint_label_->setVisible(!problem.isEmpty());
 }
 
 void MainWindow::onAlert(QString const& zoneName, QString const& action, std::int32_t trackId)
 {
     status_label_->setText(tr("ALERT: %1 (track %2) in %3").arg(action).arg(trackId).arg(zoneName));
+    addAlert(tr("%1 (track %2) in %3").arg(action).arg(trackId).arg(zoneName));
+}
+
+void MainWindow::addAlert(QString const& text)
+{
+    notifier_->notify(tr("ZoneGuard-AI alert"), text);
+    updateNotifierHint();
 
     QString const timestamp{QDateTime::currentDateTime().toString("hh:mm:ss")};
-    auto* item{new QListWidgetItem(
-        tr("[%1] %2 (track %3) in %4").arg(timestamp).arg(action).arg(trackId).arg(zoneName))};
+    auto* item{new QListWidgetItem(QStringLiteral("[%1] %2").arg(timestamp, text))};
     item->setForeground(Qt::red);
     alerts_list_->insertItem(0, item);
     while (alerts_list_->count() > 200)
@@ -494,6 +605,11 @@ void MainWindow::onFallSettingsChanged()
 void MainWindow::setRunningState(bool running)
 {
     running_ = running;
+    if (!running)
+    {
+        camera_problem_.clear();
+        updateBanner();
+    }
     start_stop_button_->setText(running ? tr("Stop") : tr("Start"));
     source_edit_->setEnabled(!running);
     browse_button_->setEnabled(!running);

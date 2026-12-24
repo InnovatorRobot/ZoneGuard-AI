@@ -41,7 +41,10 @@ class NotificationClient
  public:
     using Sink = std::function<void(Alert const&)>;
 
-    NotificationClient();
+    /** Monotonic time in ms, so changing the system clock cannot block alerts. */
+    using Clock = std::function<std::int64_t()>;
+
+    explicit NotificationClient(Clock clock = steadyNowMs);
 
     /** Register a sink invoked for every alert that passes debouncing. */
     void addSink(Sink sink);
@@ -55,10 +58,16 @@ class NotificationClient
      */
     bool notify(Alert const& alert);
 
+    /** Forget past alerts, e.g. when track IDs start again for a new source. */
+    void reset();
+
+    static std::int64_t steadyNowMs();
+
     /** A sink that writes a human-readable line to stderr. */
     static Sink consoleSink();
 
  private:
+    Clock clock_;
     mutable std::mutex mutex_;
     std::vector<Sink> sinks_{};
     std::map<std::string, std::int64_t> last_dispatch_ms_{};

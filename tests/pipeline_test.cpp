@@ -171,6 +171,19 @@ TEST_F(PipelineTest, RecoveredModelClearsTheProblem)
     EXPECT_EQ(problems(), (std::vector<std::string>{"The detector model keeps failing", ""}));
 }
 
+TEST_F(PipelineTest, ResetStartsWithACleanState)
+{
+    start("clean");
+    pipeline_.setAlertCooldownMs(60000);
+    EXPECT_EQ(feed(true, 60)["Full frame"], 1);  // the rest is within the cooldown
+
+    // New video: no history, so 30 poses must be collected again. Track IDs
+    // start again too, and the old cooldown must not silence the new person.
+    pipeline_.reset();
+    EXPECT_TRUE(feed(true, 30).empty());
+    EXPECT_EQ(feed(true, 30)["Full frame"], 1);
+}
+
 TEST(PipelineModels, MissingModelsAreNamed)
 {
     Pipeline pipeline{};
