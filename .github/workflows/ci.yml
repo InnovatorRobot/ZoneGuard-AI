@@ -136,3 +136,68 @@ jobs:
           name: desktop-screenshots
           path: desktop/test/app/output
           if-no-files-found: ignore
+      - name: Build the installer
+        working-directory: desktop
+        run: npm run dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: desktop/dist/*.deb
+          if-no-files-found: error
+
+  # On a clean computer, so a library missing from the package is noticed.
+  installer:
+    name: Install and test the package
+    needs: desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: installer
+      - name: Install
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends xvfb ./installer/*.deb
+      - name: Test the installed app
+        working-directory: desktop
+        run: |
+          npm ci
+          ZONEGUARD_APP=/opt/ZoneGuard/zoneguard \
+            xvfb-run -a -s "-screen 0 1440x960x24" node test/app/run.mjs
+      - name: Remove it again
+        run: |
+          sudo apt-get purge -y zoneguard
+          test ! -e /opt/ZoneGuard && test ! -e /usr/bin/zoneguard
+
+  # Pushing a tag such as v0.1.0 publishes the tested package for download.
+  release:
+    name: Publish the installer
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, lint, installer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer
+          path: installer
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version desktop/package.json)"
+          gh release create "$GITHUB_REF_NAME" installer/*.deb --verify-tag --generate-notes

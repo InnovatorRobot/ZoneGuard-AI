@@ -1,3 +1,4 @@
 node_modules/
 out/
 test/app/output/
+dist/

@@ -161,6 +161,17 @@ set_target_properties(zoneguard zoneguard-engine PROPERTIES
     INSTALL_RPATH "${ORT_ROOT}/lib"
 )
 
+# The engine with ONNX Runtime beside it, for the installer of desktop/:
+#   cmake --install build --component engine --prefix <folder>
+set_target_properties(zoneguard-engine PROPERTIES INSTALL_RPATH "$ORIGIN")
+install(TARGETS zoneguard-engine RUNTIME DESTINATION . COMPONENT engine)
+file(GLOB ORT_LIBRARIES "${ORT_ROOT}/lib/libonnxruntime.so.*")
+install(FILES ${ORT_LIBRARIES} DESTINATION . COMPONENT engine)
+foreach(file LICENSE ThirdPartyNotices.txt)
+    install(FILES "${ORT_ROOT}/${file}" DESTINATION .
+        RENAME "onnxruntime-${file}" COMPONENT engine OPTIONAL)
+endforeach()
+
 # --- Tests --------------------------------------------------------------------
 option(ZONEGUARD_BUILD_TESTS "Build the unit tests" OFF)
 if(ZONEGUARD_BUILD_TESTS)

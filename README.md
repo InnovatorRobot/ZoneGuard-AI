@@ -18,7 +18,7 @@ robust detection of people at varied angles, including fallen bodies.
 
 [`desktop/`](desktop/README.md) holds a new interface built with Electron, with a
 dark and a light theme, a tray icon and a mini window that stays on top. It uses
-the same C++ detection, zones and settings. The Qt app described below stays
+the same C++ detection, zones and settings, and can be installed on Ubuntu 24.04. The Qt app described below stays
 until the new one is ready. Don't run both at once: they share one settings file.
 
 ## Pipeline

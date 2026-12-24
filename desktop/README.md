@@ -3,7 +3,34 @@
 The new interface of ZoneGuard. Detection, zones and settings stay in the C++
 program `zoneguard-engine`, which this app runs in the background.
 
-## Run it (Linux)
+## Install it (Ubuntu 24.04)
+
+```bash
+sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
+```
+
+Then open **ZoneGuard** from the list of apps. `sudo apt remove zoneguard`
+removes it and keeps your settings.
+
+The detection models are not part of the package. Put these files in
+`~/.local/share/ZoneGuard-AI/models` (**Open folder** on the start screen opens
+it) and start ZoneGuard again: `detector.onnx`, `detector.onnx.data`, `pose.onnx`
+and `action.onnx`.
+
+### Build the package
+
+On Ubuntu 24.04, follow the steps below up to `npx install-electron`, then:
+
+```bash
+npm run dist
+```
+
+The package appears in `dist/`. It uses the Qt and OpenCV packages of Ubuntu, so
+it does not fit other versions. CI also builds one for every push, installs it on
+a clean computer and tests it. Pushing a tag such as `v0.1.0`, equal to the
+version in `package.json`, publishes it under Releases.
+
+## Run it without installing
 
 Needs Node.js 22.12 or newer. From the folder of the repository:
 
@@ -24,7 +51,7 @@ sudo chown root:root node_modules/electron/dist/chrome-sandbox
 sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 ```
 
-There is no installer yet, and the engine only builds on Linux for now.
+The engine only builds on Linux for now.
 
 ## Parts
 
@@ -34,6 +61,7 @@ There is no installer yet, and the engine only builds on Linux for now.
 - `src/renderer/`: the interface (React).
 - `src/shared/`: types and rules used by all of them.
 - `tools/make-icons.mjs`: draws the icons in `resources/`.
+- `tools/make-installer.mjs`: builds the package.
 
 [docs/engine-protocol.md](../docs/engine-protocol.md) describes how the app and
 the engine talk to each other.
@@ -52,7 +80,8 @@ npm run test:app   # drives the real app with the real engine
 ```
 
 `npm run test:app` uses small stand-in models. Without a screen, put
-`xvfb-run -a` in front of it. Screenshots are saved in `test/app/output`.
+`xvfb-run -a` in front of it. `ZONEGUARD_APP=/opt/ZoneGuard/zoneguard node
+test/app/run.mjs` tests the installed app. Screenshots are saved in `test/app/output`.
 
 | Variable | Use |
 | --- | --- |

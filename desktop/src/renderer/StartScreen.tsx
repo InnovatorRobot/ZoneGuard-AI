@@ -95,14 +95,19 @@ export function StartScreen({ state }: { state: AppState }) {
           <div>
             <strong>Fall detection needs its models</strong>
             <p>
-              Add these files, or set ZONEGUARD_MODELS_DIR to their folder. Then open ZoneGuard
-              again.
+              Put these files in the models folder. Then open ZoneGuard again.
             </p>
             <ul>
               {state.missingModels.map((path) => (
                 <li key={path}>{path}</li>
               ))}
             </ul>
+            <Button
+              label="Open folder"
+              icon={FolderOpen}
+              kind="on-card"
+              onClick={() => api.send('openModels')}
+            />
           </div>
         </div>
       )}
