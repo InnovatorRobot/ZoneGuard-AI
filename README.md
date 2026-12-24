@@ -1,27 +1,72 @@
-# ZoneGuard-AI
+# ZoneGuard
 
-Real-time **human fall detection** with **user-defined monitoring zones**, built
-as a **C++ / Qt desktop application**. It builds on the deep-learning pipeline of
-the original `Human-Falling-Detect-Tracks` project (person detection → AlphaPose
-skeleton → ST-GCN action recognition) ported to ONNX Runtime, and adds ROI-based
-zone monitoring plus real-time notifications. The person detector has been
-upgraded to a **fine-tuned YOLO11n** (rotation-augmented COCO persons) for more
-robust detection of people at varied angles, including fallen bodies.
+ZoneGuard watches a camera or a video, notices when somebody falls and raises an
+alarm. You draw zones to choose which parts of the picture matter. Everything runs
+on your own computer.
 
-## Demo
+**ZoneGuard can miss falls. Don't rely on it as the only safeguard.**
 
-![ZoneGuard-AI demo](assets/demo.gif)
+![A person falls in the living room, the bar turns red and the alert is acknowledged](assets/demo-app.gif)
 
-## New desktop app (preview)
+[Watch the full demo](assets/demo-app.mp4) (1 minute, with sound).
 
-![The new ZoneGuard app](assets/desktop.png)
+The app and its alerts are real in this demo. The room is an animation, and small
+stand-in models find the person instead of the real ones, so it says nothing about
+accuracy. The alarm sound was added to the recording afterwards.
 
-[`desktop/`](desktop/README.md) holds a new interface built with Electron, with a
-dark and a light theme, a tray icon and a mini window that stays on top. It uses
-the same C++ detection, zones and settings, and can be installed on Ubuntu 24.04. The Qt app described below stays
-until the new one is ready. Don't run both at once: they share one settings file.
+## What it does
 
-## Pipeline
+- **Falls**: finds people, follows them and confirms a fall over several pictures.
+- **Zones**: monitor an area, allow lying down on a bed or sofa, or ignore a spot.
+- **Alerts**: a red bar, an alarm sound and a desktop notification, until you
+  acknowledge them.
+- **Long lying**: an alert when somebody stays on the floor, even if no fall was seen.
+- **Says when it can't watch**: a lost camera or a stopped detection is shown at once
+  and restarted automatically.
+- **Dark and light theme**, a tray icon and a mini window that stays on top.
+
+## Install (Ubuntu 24.04)
+
+There is no release to download yet. [Build the package](desktop/README.md#build-the-package),
+or, signed in to GitHub, take the `installer` file from the newest successful
+[CI run](https://github.com/InnovatorRobot/ZoneGuard-AI/actions/workflows/ci.yml) and
+unpack it. Then:
+
+```bash
+sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
+```
+
+Open **ZoneGuard** from the list of apps.
+
+The three detection models are not included in the package or in this repository
+yet ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). Export them with
+the scripts in `tools/export` and put them where
+[desktop/README.md](desktop/README.md#install-it-ubuntu-2404) says. Without them the
+app opens, but can't start monitoring.
+
+## Two apps
+
+| | New app | Qt app |
+|---|---|---|
+| Where | [`desktop/`](desktop/README.md) (Electron) | `src/ui/` (Qt Widgets) |
+| Get it | installer for Ubuntu 24.04 | build it yourself, see below |
+
+Both use the same C++ detection, zones and settings. The Qt app stays until the new
+one is ready. Don't run both at once: they share one settings file.
+
+<details>
+<summary>Older demo of the Qt app, with the real models</summary>
+
+![Demo of the Qt app](assets/demo.gif)
+
+</details>
+
+## How it works
+
+ZoneGuard builds on the original `Human-Falling-Detect-Tracks` project (person
+detection → AlphaPose skeleton → ST-GCN action recognition), ported to C++ and ONNX
+Runtime. The person detector is a YOLO11n, fine-tuned on rotated pictures of people so
+that it also finds people who are lying down.
 
 ```
 Camera / Video / RTSP
@@ -42,47 +87,65 @@ Camera / Video / RTSP
   Fall confirmation (0.2 s of agreeing predictions)
         │
         ▼
-  Zone check + Alerts + Qt overlay
+  Zone check + Alerts
 ```
 
-## Project layout
+## Zones
 
-```
-ZoneGuard-AI/
-├── CMakeLists.txt          # Qt6/Qt5 + OpenCV + ONNX Runtime build
-├── src/
-│   ├── main.cpp
-│   ├── core/
-│   │   ├── detector.*      # ONNX Runtime YOLO11n one-class person detector
-│   │   ├── pose_estimator.* # ONNX Runtime AlphaPose SPPE FastPose stage
-│   │   ├── kalman_filter.* # constant-velocity Kalman filter (xyah state)
-│   │   ├── tracker.*       # Kalman + IoU matching-cascade tracker
-│   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer
-│   │   ├── fall_filter.*  # confirms a fall over several predictions
-│   │   ├── zone.*          # monitoring zones (ROI) + containment checks
-│   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
-│   │   ├── pipeline.*      # threaded processing pipeline
-│   │   └── types.h         # shared detection types
-│   ├── engine/             # the app without a window, used by desktop/
-│   ├── vision/
-│   │   ├── frame_source.*  # threaded camera/file/RTSP capture
-│   │   └── source_address.* # hides passwords in camera addresses
-│   └── ui/
-│       ├── alert_notifier.* # alarm sound + desktop notification
-│       ├── theme.*         # colours of the dark and light themes
-│       ├── control_style.* # flat check, combo and spin boxes
-│       ├── settings_store.* # saved zones and settings (JSON)
-│       ├── video_widget.*  # QPainter frame + overlay rendering
-│       └── main_window.*   # controls + status bar
-├── desktop/                # new interface (Electron), see desktop/README.md
-├── docs/engine-protocol.md # how the interface and the engine talk
-├── models/onnx/            # exported ONNX models + manifests
-├── tools/export/
-│   ├── new_models/         # YOLO11n detector: train + export to ONNX
-│   └── old_models/         # original PyTorch → ONNX export scripts
-```
+With no zones, the full frame is monitored. Once you draw a zone, only enabled
+zones raise alerts. A fall inside overlapping zones is reported for each of them.
 
-## Build & run
+Draw a zone with **Add zone**, or select one and press **Edit shape**. Drag a point
+to move it, click a line to add a point and right-click a point to remove it.
+Ctrl+Z takes back the last change. Zones whose lines cross or that are too small
+are refused. After **Stop** the last picture stays, so you can also draw on that.
+
+Select a zone in the list to rename it and to choose its type:
+
+- **Monitor**: falls and long lying raise alerts.
+- **Rest area** (bed, sofa): lying down is normal; falls still raise alerts.
+- **Ignore**: nothing raises alerts, even where it overlaps another zone.
+
+If all zones are rest or ignored areas, the rest of the frame stays monitored.
+
+## Alerts and lost cameras
+
+A red bar above the video shows the latest alert until you press **Acknowledge**,
+which also stops the alarm sound. The **Alerts** tab keeps the list.
+
+Alerts play an alarm sound and show a desktop notification. Use **Send test
+alert** to check that you can hear and see them on your computer.
+
+A camera or stream that stops or freezes is reopened automatically. While it is
+down, a banner says that nobody is being monitored, and after 30 seconds an alert
+is raised.
+
+## Fall confirmation
+
+One prediction is not enough to alert. By default "Fall Down" must be predicted
+for about 0.2 seconds; "Lying Down" can support a fall but not confirm one alone.
+The time and the minimum scores can be changed under **Settings**. Scores for real
+falls can be very low (often 7-30 % in the older demo above), so raise the minimum
+with care.
+
+Someone who lies outside a rest area for 10 seconds raises a separate "person on
+the ground" alert, even if no fall was seen. That time can be changed too.
+
+## Frame rate
+
+The action model was trained on 25 FPS video (the Le2i fall dataset) and looks at
+30 poses, about 1.2 seconds. Poses are resampled to that rate, so cameras with
+other frame rates work too. A banner warns when fewer than 8 frames per second
+are analysed, because a fall can then be missed.
+
+## Saved zones and settings
+
+Zones are saved per camera or video, together with the settings, in
+`settings.json` in the app's configuration folder (`~/.config/ZoneGuard-AI` on
+Linux). If that file is damaged, the app says so, keeps it as
+`settings.json.damaged` and monitors the full frame.
+
+## Build and run the Qt app
 
 Prerequisites:
 
@@ -129,60 +192,6 @@ Once started, the window shows a camera address without its login details, and
 passwords are never saved. After restarting the app, type the full address again
 for a camera that needs a password.
 
-### Saved zones and settings
-
-Zones are saved per camera or video, together with the settings, in
-`settings.json` in the app's configuration folder (`~/.config/ZoneGuard-AI` on
-Linux). If that file is damaged, the app says so, keeps it as
-`settings.json.damaged` and monitors the full frame.
-
-### Alerts and lost cameras
-
-A red bar above the video shows the latest alert until you press **Acknowledge**,
-which also stops the alarm sound. The **Alerts** tab keeps the list.
-
-Alerts play an alarm sound and show a desktop notification. Use **Send test
-alert** to check that you can hear and see them on your computer.
-
-A camera or stream that stops or freezes is reopened automatically. While it is
-down, a red banner says that nobody is being monitored, and after 30 seconds an
-alert is raised.
-
-### Fall confirmation
-
-One prediction is not enough to alert. By default "Fall Down" must be predicted
-for about 0.2 seconds; "Lying Down" can support a fall but not confirm one alone.
-The time and the minimum scores can be changed under **Settings**. Scores for real falls can be
-very low (often 7-30 % in the demo clip), so raise the minimum with care.
-
-Someone who lies outside a rest area for 10 seconds raises a separate "person on
-the ground" alert, even if no fall was seen. That time can be changed too.
-
-### Frame rate
-
-The action model was trained on 25 FPS video (the Le2i fall dataset) and looks at
-30 poses, about 1.2 seconds. Poses are resampled to that rate, so cameras with
-other frame rates work too. A banner warns when fewer than 8 frames per second
-are analysed, because a fall can then be missed.
-
-### Zones
-
-With no zones, the full frame is monitored. Once you draw a zone, only enabled
-zones raise alerts. A fall inside overlapping zones is reported for each of them.
-
-Draw a zone with **Add zone**, or select one and press **Edit shape**. Drag a point
-to move it, click a line to add a point and right-click a point to remove it.
-Ctrl+Z takes back the last change. Zones whose lines cross or that are too small
-are refused. After **Stop** the last picture stays, so you can also draw on that.
-
-Select a zone in the list to rename it and to choose its type:
-
-- **Monitor**: falls and long lying raise alerts.
-- **Rest area** (bed, sofa): lying down is normal; falls still raise alerts.
-- **Ignore**: nothing raises alerts, even where it overlaps another zone.
-
-If all zones are rest or ignored areas, the rest of the frame stays monitored.
-
 ### Optional: override models directory at runtime
 
 ```bash
@@ -197,7 +206,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-### Tests
+## Tests
 
 ```bash
 cmake -S . -B build -DZONEGUARD_BUILD_TESTS=ON
@@ -212,7 +221,7 @@ if it is not installed.
 GitHub Actions runs these tests on every push with Qt 5 and Qt 6, plus memory and
 thread checks, clang-tidy, Python lint and the tests of the Electron app (`.github/workflows/ci.yml`).
 
-### Troubleshooting
+## Troubleshooting
 
 - **"Fall detection is unavailable"**: the app needs `detector.onnx`, `pose.onnx`
   and `action.onnx`. They are not included in this repository yet (see issue #1);
@@ -229,4 +238,41 @@ cmake --build build -j
 
 ```bash
 cmake --build build -j 2>&1 | tail -100
+```
+
+## Project layout
+
+```
+ZoneGuard-AI/
+├── CMakeLists.txt          # Qt6/Qt5 + OpenCV + ONNX Runtime build
+├── src/
+│   ├── main.cpp
+│   ├── core/
+│   │   ├── detector.*      # ONNX Runtime YOLO11n one-class person detector
+│   │   ├── pose_estimator.* # ONNX Runtime AlphaPose SPPE FastPose stage
+│   │   ├── kalman_filter.* # constant-velocity Kalman filter (xyah state)
+│   │   ├── tracker.*       # Kalman + IoU matching-cascade tracker
+│   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer
+│   │   ├── fall_filter.*  # confirms a fall over several predictions
+│   │   ├── zone.*          # monitoring zones (ROI) + containment checks
+│   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
+│   │   ├── pipeline.*      # threaded processing pipeline
+│   │   └── types.h         # shared detection types
+│   ├── engine/             # the app without a window, used by desktop/
+│   ├── vision/
+│   │   ├── frame_source.*  # threaded camera/file/RTSP capture
+│   │   └── source_address.* # hides passwords in camera addresses
+│   └── ui/
+│       ├── alert_notifier.* # alarm sound + desktop notification
+│       ├── theme.*         # colours of the dark and light themes
+│       ├── control_style.* # flat check, combo and spin boxes
+│       ├── settings_store.* # saved zones and settings (JSON)
+│       ├── video_widget.*  # QPainter frame + overlay rendering
+│       └── main_window.*   # controls + status bar
+├── desktop/                # the new app (Electron), see desktop/README.md
+├── docs/engine-protocol.md # how the interface and the engine talk
+├── models/onnx/            # exported ONNX models + manifests
+├── tools/export/
+│   ├── new_models/         # YOLO11n detector: train + export to ONNX
+│   └── old_models/         # original PyTorch → ONNX export scripts
 ```
