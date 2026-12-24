@@ -45,8 +45,10 @@ class PipelineTest : public ::testing::Test
             std::lock_guard<std::mutex> lock{mutex_};
             problems_.push_back(problem);
         });
-        pipeline_.setFrameCallback([this](cv::Mat const&) {
+        pipeline_.setFrameCallback([this](cv::Mat const&,
+                                           std::vector<std::int32_t> const& zoneIds) {
             std::lock_guard<std::mutex> lock{mutex_};
+            alarm_zone_ids_ = zoneIds;
             ++processed_;
             processing_ms_ += frame_ms_;
         });
@@ -99,6 +101,7 @@ class PipelineTest : public ::testing::Test
     std::mutex mutex_{};
     Counts alerts_{};
     std::vector<std::string> problems_{};
+    std::vector<std::int32_t> alarm_zone_ids_{};  // of the last frame
     int processed_{0};
     int frame_ms_{40};  // set before feeding
     std::int64_t submitted_ms_{0};
@@ -240,6 +243,20 @@ TEST_F(PipelineTest, LongLieRaisesItsOwnAlertType)
     EXPECT_TRUE(feed(true, 100).empty());
     EXPECT_FALSE(feed(true, 30).empty());
     EXPECT_EQ(last_type_, AlertType::PersonOnGround);
+}
+
+TEST_F(PipelineTest, FramesNameTheZonesInAlarm)
+{
+    Zone bed{square("Bed", 0.2F, 0.8F)};
+    bed.id = 3;
+    Zone corner{square("Corner", 0.0F, 0.1F)};
+    corner.id = 4;
+    pipeline_.setZones({bed, corner});
+    start("clean");
+    feed(true, 40);
+    EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{3});
+    feed(false, 60);
+    EXPECT_TRUE(alarm_zone_ids_.empty());
 }
 
 TEST_F(PipelineTest, LyingInARestZoneRaisesNoAlert)

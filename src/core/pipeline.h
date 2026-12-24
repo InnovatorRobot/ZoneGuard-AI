@@ -38,7 +38,8 @@ namespace Core
 class Pipeline
 {
  public:
-    using FrameCallback = std::function<void(cv::Mat const&)>;
+    using FrameCallback =
+        std::function<void(cv::Mat const&, std::vector<std::int32_t> const& alarmZoneIds)>;
     using StatsCallback = std::function<void(std::int32_t, double)>;
     using AlertCallback = std::function<void(Alert const&)>;
     using FrameRateCallback = std::function<void(double)>;
@@ -49,9 +50,6 @@ class Pipeline
 
     Pipeline(Pipeline const&)            = delete;
     Pipeline& operator=(Pipeline const&) = delete;
-
-    /** BGR colour in which zones of a type are drawn on the video. */
-    static cv::Scalar zoneColor(ZoneType type);
 
     /** Load models. `modelsDir` holds detector.onnx etc. Safe before start(). */
     bool loadModels(std::string const& modelsDir);
@@ -85,6 +83,10 @@ class Pipeline
      */
     void setDropOldFrames(bool drop);
 
+    /**
+     * Invoked (on the worker thread) with every processed frame and the zones in
+     * which somebody has fallen. Zones are not drawn on the frame.
+     */
     void setFrameCallback(FrameCallback callback);
     void setStatsCallback(StatsCallback callback);
 
@@ -133,7 +135,8 @@ class Pipeline
     cv::Mat process(cv::Mat const& bgr,
                     double elapsedMs,
                     std::int32_t& numDetections,
-                    double& inferenceMs);
+                    double& inferenceMs,
+                    std::vector<std::int32_t>& alarmZoneIds);
     void updateHealth(std::string const& failedStage,
                       std::vector<std::string> const& succeededStages);
 

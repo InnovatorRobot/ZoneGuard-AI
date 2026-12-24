@@ -28,6 +28,7 @@ add_executable(ui_tests
     settings_store_test.cpp
     source_address_test.cpp
     theme_test.cpp
+    video_widget_test.cpp
 )
 target_compile_definitions(ui_tests PRIVATE
     ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"

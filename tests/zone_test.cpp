@@ -1,5 +1,7 @@
 #include "core/zone.h"
 
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 namespace
@@ -81,5 +83,41 @@ TEST(ZoneMonitor, IgnoreZoneOverridesOthers)
         {square("Room", 0.0F, 1.0F), square("TV", 0.4F, 0.6F, true, ZoneType::Ignore)});
     EXPECT_TRUE(monitor.coverageAt({50.0F, 50.0F}, kFrame).areas.empty());
     EXPECT_EQ(names(monitor.coverageAt({5.0F, 5.0F}, kFrame)), Names{"Room"});
+}
+
+TEST(FindProblem, AcceptsUsableShapes)
+{
+    using ZoneGuardAI::Core::findProblem;
+    using ZoneGuardAI::Core::PolygonProblem;
+
+    EXPECT_EQ(findProblem({{0.1F, 0.1F}, {0.9F, 0.1F}, {0.5F, 0.9F}}), PolygonProblem::None);
+    EXPECT_EQ(findProblem(square("Room", 0.0F, 1.0F).polygon), PolygonProblem::None);
+    // An L, and the same L in the other direction.
+    std::vector<cv::Point2f> shape{
+        {0.1F, 0.1F}, {0.4F, 0.1F}, {0.4F, 0.6F}, {0.9F, 0.6F}, {0.9F, 0.9F}, {0.1F, 0.9F}};
+    EXPECT_EQ(findProblem(shape), PolygonProblem::None);
+    std::reverse(shape.begin(), shape.end());
+    EXPECT_EQ(findProblem(shape), PolygonProblem::None);
+    // A point in the middle of a straight side.
+    EXPECT_EQ(findProblem({{0.0F, 0.0F}, {0.5F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}}),
+              PolygonProblem::None);
+}
+
+TEST(FindProblem, RefusesShapesThatCannotWork)
+{
+    using ZoneGuardAI::Core::findProblem;
+    using ZoneGuardAI::Core::PolygonProblem;
+
+    EXPECT_EQ(findProblem({}), PolygonProblem::TooFewPoints);
+    EXPECT_EQ(findProblem({{0.1F, 0.1F}, {0.9F, 0.9F}}), PolygonProblem::TooFewPoints);
+    // An hourglass, a point on another line, and one point used twice.
+    EXPECT_EQ(findProblem({{0.1F, 0.1F}, {0.9F, 0.9F}, {0.9F, 0.1F}, {0.1F, 0.9F}}),
+              PolygonProblem::LinesCross);
+    EXPECT_EQ(findProblem({{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.5F, 0.0F}, {0.0F, 1.0F}}),
+              PolygonProblem::LinesCross);
+    EXPECT_EQ(findProblem({{0.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}}),
+              PolygonProblem::LinesCross);
+    EXPECT_EQ(findProblem(square("Dot", 0.5F, 0.52F).polygon), PolygonProblem::TooSmall);
+    EXPECT_EQ(findProblem({{0.1F, 0.1F}, {0.5F, 0.5F}, {0.9F, 0.9F}}), PolygonProblem::TooSmall);
 }
 }  // namespace
