@@ -37,20 +37,6 @@ constexpr double kMaxFrameStepMs{1000.0};
 // The frame rate is measured over periods of this length.
 constexpr std::int64_t kFrameRatePeriodMs{3000};
 
-cv::Scalar zoneColor(ZoneType type)
-{
-    switch (type)
-    {
-        case ZoneType::Rest:
-            return {255, 128, 192};
-        case ZoneType::Ignore:
-            return {160, 160, 160};
-        case ZoneType::Monitor:
-            break;
-    }
-    return {255, 255, 0};
-}
-
 // 14-node graph (13 kept COCO joints + appended neck at index 13).
 std::array<std::pair<std::int32_t, std::int32_t>, 12> const kPoseEdges{{{0, 13},
                                                                         {1, 2},
@@ -269,6 +255,20 @@ void drawZone(cv::Mat& canvas,
     }
 }
 }  // namespace
+
+cv::Scalar Pipeline::zoneColor(ZoneType type)
+{
+    switch (type)
+    {
+        case ZoneType::Rest:
+            return {255, 128, 192};
+        case ZoneType::Ignore:
+            return {160, 160, 160};
+        case ZoneType::Monitor:
+            break;
+    }
+    return {255, 255, 0};
+}
 
 Pipeline::Pipeline()
 {

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <QMainWindow>
@@ -25,12 +26,14 @@ class Pipeline;
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QFrame;
 class QLineEdit;
 class QPushButton;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
 class QSpinBox;
+class QTabWidget;
 class QTimer;
 
 namespace ZoneGuardAI
@@ -43,9 +46,9 @@ class VideoWidget;
 /**
  * Main application window for ZoneGuard-AI.
  *
- * Milestone 1: pick a source (camera index / file / RTSP URL), start/stop a
- * threaded capture, and show the live feed with an FPS readout. Detection,
- * pose, tracking, zones, and alerts are layered on in later milestones.
+ * The header holds the monitoring status and the video source, the centre the
+ * video with alerts above it, and the side panel the alert list, zones and
+ * settings. Everything here runs on the UI thread.
  */
 class MainWindow : public QMainWindow
 {
@@ -55,6 +58,9 @@ class MainWindow : public QMainWindow
     /** An empty `settingsPath` selects the app's standard settings file. */
     explicit MainWindow(QString const& settingsPath = {}, QWidget* parent = nullptr);
     ~MainWindow() override;
+
+ protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
  private slots:
     void onStartStop();
@@ -98,7 +104,21 @@ class MainWindow : public QMainWindow
     void onHealth(QString const& problem);
     void updateBanner();
     void updateNotifierHint();
-    void addAlert(QString const& text);
+    void addAlert(QString const& title, QString const& detail);
+    void updateAlertList();
+    void onAcknowledge();
+    void onUndoDelete();
+    QString freeZoneName() const;
+    /** Refresh the status label in the header. */
+    void updateStatus();
+    void useTheme();
+
+    QWidget* buildHeader();
+    QWidget* buildVideoArea();
+    QWidget* buildPanel();
+    QWidget* buildAlertsPage();
+    QWidget* buildZonesPage();
+    QWidget* buildSettingsPage();
 
     std::unique_ptr<Vision::FrameSource> source_;
     std::unique_ptr<Core::Pipeline> pipeline_;
@@ -109,12 +129,23 @@ class MainWindow : public QMainWindow
     std::unique_ptr<QLabel> status_label_;
     std::unique_ptr<QLabel> fps_label_;
 
-    // Zone editor + alerts panel + settings (Part 9).
+    QLabel* status_pill_{nullptr};
+    QFrame* alert_bar_{nullptr};
+    QLabel* alert_title_{nullptr};
+    QLabel* alert_detail_{nullptr};
+    QPushButton* acknowledge_button_{nullptr};
+    int unseen_alerts_{0};
+
+    QTabWidget* tabs_{nullptr};
+    QLabel* no_alerts_label_{nullptr};
+    QLabel* zone_type_hint_label_{nullptr};
+    QPushButton* undo_delete_button_{nullptr};
+    QComboBox* theme_combo_{nullptr};
     QListWidget* zone_list_{nullptr};
     QLineEdit* zone_name_edit_{nullptr};
     QComboBox* zone_type_combo_{nullptr};
     QLabel* zone_hint_label_{nullptr};
-    // Permanent red warning shown whenever falls cannot be detected.
+    // Permanent warning shown whenever falls cannot be detected.
     QLabel* problem_banner_{nullptr};
     QPushButton* draw_zone_button_{nullptr};
     QPushButton* finish_zone_button_{nullptr};
@@ -149,7 +180,9 @@ class MainWindow : public QMainWindow
     QString speed_problem_{};
     QString settings_problem_{};
     QString save_problem_{};
+    std::pair<int, Core::Zone> deleted_zone_{};  // row and zone, for undo
     bool running_{false};
+    bool connecting_{false};  // running, but the source is not open yet
     bool editing_zones_{false};
 };
 

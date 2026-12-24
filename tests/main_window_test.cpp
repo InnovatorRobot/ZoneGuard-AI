@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -62,7 +63,7 @@ void drawZone(MainWindow& window)
     auto* const video{window.findChild<VideoWidget*>()};
     video->setFrame(QImage(video->size(), QImage::Format_RGB888));
 
-    button(window, "Draw")->click();
+    button(window, "Add zone")->click();
     for (QPoint const& point : {QPoint(50, 50), QPoint(150, 50), QPoint(100, 150)})
     {
         QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, point);
@@ -229,12 +230,14 @@ TEST(MainWindow, ZonesAndSettingsSurviveARestart)
         rename(window, "Bed");
         window.findChild<QComboBox*>("zoneType")->setCurrentIndex(1);
         window.findChild<QSpinBox*>("lyingTime")->setValue(25);
+        window.findChild<QComboBox*>("theme")->setCurrentIndex(1);
         EXPECT_FALSE(window.findChild<QLabel*>("problemBanner")->isVisible());
     }  // closed before the delayed save
 
     MainWindow window{path};
     EXPECT_EQ(zoneNames(window), QStringList{"Bed (rest area)"});
     EXPECT_EQ(window.findChild<QSpinBox*>("lyingTime")->value(), 25);
+    EXPECT_EQ(window.findChild<QComboBox*>("theme")->currentIndex(), 1);
 }
 
 TEST(MainWindow, ADamagedSettingsFileIsReported)
@@ -318,6 +321,105 @@ TEST(MainWindow, CameraPasswordsAreNeitherShownNorSaved)
     button(window, "Start")->click();
     EXPECT_EQ(window.findChild<QPushButton*>("startStop")->text(), "Start");
     EXPECT_TRUE(visibleText(window).contains("type the full camera address again"));
+}
+
+QString status(MainWindow& window)
+{
+    return window.findChild<QLabel*>("statusPill")->text();
+}
+
+TEST(MainWindow, TheStatusSaysWhetherAnybodyIsWatched)
+{
+    using ZoneGuardAI::Vision::FrameSource;
+
+    qputenv("ZONEGUARD_MODELS_DIR", "/nonexistent");
+    MainWindow broken{newSettingsPath()};
+    EXPECT_TRUE(status(broken).contains("Not monitoring"));
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    EXPECT_TRUE(status(window).contains("Stopped"));
+
+    auto* const source{window.findChild<FrameSource*>()};
+    source->setOpener([](QString const&) { return std::make_unique<cv::VideoCapture>(); });
+    drawZone(window);
+    button(window, "Start")->click();
+    EXPECT_TRUE(status(window).contains("Connecting"));
+    emit source->started();
+    EXPECT_TRUE(status(window).contains("Monitoring"));
+    window.findChild<QListWidget*>("zoneList")->item(0)->setCheckState(Qt::Unchecked);
+    EXPECT_TRUE(status(window).contains("All zones off"));
+    emit source->connectionLost();
+    EXPECT_TRUE(status(window).contains("Not monitoring"));
+    button(window, "Stop")->click();
+    EXPECT_TRUE(status(window).contains("Stopped"));
+}
+
+TEST(MainWindow, AnAlertStaysUntilItIsAcknowledged)
+{
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    auto* const bar{window.findChild<QFrame*>("alertBar")};
+    EXPECT_FALSE(bar->isVisible());
+
+    button(window, "Send test alert")->click();
+    button(window, "Send test alert")->click();
+    EXPECT_TRUE(bar->isVisible());
+    EXPECT_TRUE(window.findChild<QLabel*>("alertTitle")->text().contains("Test alert"));
+    EXPECT_TRUE(visibleText(window).contains("2 alerts not acknowledged"));
+
+    button(window, "Acknowledge")->click();
+    EXPECT_FALSE(bar->isVisible());
+    EXPECT_EQ(window.findChild<QListWidget*>("alertList")->count(), 2);  // the history stays
+}
+
+TEST(MainWindow, ADeletedZoneCanBeRestored)
+{
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    drawZone(window);
+    rename(window, "Bed");
+    drawZone(window);
+    window.findChild<QListWidget*>("zoneList")->setCurrentRow(0);
+    button(window, "Delete")->click();
+    EXPECT_EQ(zoneNames(window), QStringList{"Zone 1"});
+    button(window, "Undo delete")->click();
+    EXPECT_EQ(zoneNames(window), (QStringList{"Bed", "Zone 1"}));
+}
+
+TEST(MainWindow, ZonesCanBeDrawnWithTheKeyboardShortcuts)
+{
+    using ZoneGuardAI::UI::VideoWidget;
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    auto* const video{window.findChild<VideoWidget*>()};
+
+    button(window, "Add zone")->click();  // there is no video to draw on yet
+    EXPECT_FALSE(button(window, "Finish")->isVisible());
+
+    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
+    button(window, "Add zone")->click();
+    for (QPoint const& point : {QPoint(50, 50), QPoint(150, 50), QPoint(200, 200)})
+    {
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, point);
+    }
+    QTest::keyClick(video, Qt::Key_Backspace);
+    EXPECT_EQ(video->editPoints().size(), 2);
+    QTest::keyClick(video, Qt::Key_Return);  // too few points
+    EXPECT_TRUE(zoneNames(window).isEmpty());
+    QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, QPoint(100, 150));
+    QTest::keyClick(video, Qt::Key_Return);
+    EXPECT_EQ(zoneNames(window), QStringList{"Zone 1"});
+
+    button(window, "Add zone")->click();
+    QTest::keyClick(video, Qt::Key_Escape);
+    EXPECT_FALSE(button(window, "Finish")->isVisible());
+    EXPECT_EQ(zoneNames(window).size(), 1);
 }
 }  // namespace
 

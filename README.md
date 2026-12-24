@@ -59,6 +59,8 @@ ZoneGuard-AI/
 │   │   └── source_address.* # hides passwords in camera addresses
 │   └── ui/
 │       ├── alert_notifier.* # alarm sound + desktop notification
+│       ├── theme.*         # colours of the dark and light themes
+│       ├── control_style.* # flat check, combo and spin boxes
 │       ├── settings_store.* # saved zones and settings (JSON)
 │       ├── video_widget.*  # QPainter frame + overlay rendering
 │       └── main_window.*   # controls + status bar
@@ -123,6 +125,9 @@ Linux). If that file is damaged, the app says so, keeps it as
 `settings.json.damaged` and monitors the full frame.
 
 ### Alerts and lost cameras
+
+A red bar above the video shows the latest alert until you press **Acknowledge**,
+which also stops the alarm sound. The **Alerts** tab keeps the list.
 
 Alerts play an alarm sound and show a desktop notification. Use **Send test
 alert** to check that you can hear and see them on your computer.

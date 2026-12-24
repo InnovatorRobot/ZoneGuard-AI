@@ -98,6 +98,8 @@ std::optional<AppSettings> settingsFromJson(QByteArray const& json)
     settings.lastSourceKey =
         root.value(QStringLiteral("lastSourceKey")).toString(settings.lastSourceKey);
 
+    settings.darkTheme = root.value(QStringLiteral("darkTheme")).toBool(settings.darkTheme);
+
     QJsonObject const alerts{root.value(QStringLiteral("alerts")).toObject()};
     settings.cooldownSeconds =
         alerts.value(QStringLiteral("cooldownSeconds")).toInt(settings.cooldownSeconds);
@@ -165,6 +167,7 @@ QByteArray settingsToJson(AppSettings const& settings)
     return QJsonDocument{QJsonObject{{QStringLiteral("version"), kVersion},
                                      {QStringLiteral("lastSource"), settings.lastSource},
                                      {QStringLiteral("lastSourceKey"), settings.lastSourceKey},
+                                     {QStringLiteral("darkTheme"), settings.darkTheme},
                                      {QStringLiteral("alerts"), alerts},
                                      {QStringLiteral("fall"), fall},
                                      {QStringLiteral("zones"), sources}}}

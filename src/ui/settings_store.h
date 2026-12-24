@@ -21,6 +21,7 @@ struct AppSettings
     int cooldownSeconds{5};
     bool soundEnabled{true};
     bool desktopEnabled{true};
+    bool darkTheme{true};
     Core::FallSettings fall{};
     std::map<QString, std::vector<Core::Zone>> zones{};  // by Vision::sourceKey
 };
