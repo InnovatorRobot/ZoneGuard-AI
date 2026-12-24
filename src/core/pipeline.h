@@ -58,6 +58,13 @@ class Pipeline
     void start();
     void stop();
 
+    /**
+     * Forget all tracks, fall states and past alerts, and drop a waiting frame.
+     * Call when the video changes. Thread-safe; frames submitted afterwards are
+     * processed with a clean state.
+     */
+    void reset();
+
     /** Submit a BGR frame (deep-copied by the caller). Thread-safe; drops old. */
     void submit(cv::Mat const& bgrFrame);
 
@@ -111,7 +118,8 @@ class Pipeline
     bool detector_loaded_{false};
     PoseEstimator pose_estimator_;
     bool pose_loaded_{false};
-    Tracker tracker_{0.7F, 30, 3, 30};
+    static Tracker makeTracker() { return Tracker{0.7F, 30, 3, 30}; }
+    Tracker tracker_{makeTracker()};
     ActionRecognizer action_recognizer_;
     bool action_loaded_{false};
     std::vector<std::string> missing_models_{};
@@ -138,6 +146,7 @@ class Pipeline
     std::atomic<bool> drop_old_frames_{true};
     cv::Mat pending_;
     bool has_pending_{false};
+    bool reset_requested_{false};
 
     FrameCallback frame_callback_;
     StatsCallback stats_callback_;

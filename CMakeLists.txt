@@ -23,6 +23,9 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets)
 message(STATUS "Using Qt ${QT_VERSION_MAJOR} (${Qt${QT_VERSION_MAJOR}_VERSION})")
 
+# Plays the alarm sound. Without it the app falls back to the system beep.
+find_package(Qt${QT_VERSION_MAJOR} QUIET OPTIONAL_COMPONENTS Multimedia)
+
 # --- OpenCV -------------------------------------------------------------------
 find_package(OpenCV REQUIRED)
 message(STATUS "Using OpenCV ${OpenCV_VERSION}")
@@ -90,16 +93,26 @@ target_link_libraries(zoneguard_core PUBLIC
 # Qt window and capture source.
 add_library(zoneguard_ui STATIC
     src/vision/frame_source.h
+    src/ui/alert_notifier.h
     src/ui/video_widget.h
     src/ui/main_window.h
     src/vision/src/frame_source.cpp
+    src/ui/src/alert_notifier.cpp
     src/ui/src/video_widget.cpp
     src/ui/src/main_window.cpp
+    assets/alarm.qrc
 )
 target_link_libraries(zoneguard_ui PUBLIC
     zoneguard_core
     Qt${QT_VERSION_MAJOR}::Widgets
 )
+
+if(TARGET Qt${QT_VERSION_MAJOR}::Multimedia)
+    target_link_libraries(zoneguard_ui PUBLIC Qt${QT_VERSION_MAJOR}::Multimedia)
+    target_compile_definitions(zoneguard_ui PRIVATE ZONEGUARD_HAS_MULTIMEDIA)
+else()
+    message(WARNING "Qt Multimedia not found: alerts will only use the system beep")
+endif()
 
 add_executable(zoneguard src/main.cpp)
 target_link_libraries(zoneguard PRIVATE zoneguard_ui)

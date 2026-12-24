@@ -1,13 +1,15 @@
 #include "core/notification.h"
 
+#include <chrono>
 #include <iostream>
+#include <iterator>
 #include <utility>
 
 namespace ZoneGuardAI
 {
 namespace Core
 {
-NotificationClient::NotificationClient()
+NotificationClient::NotificationClient(Clock clock) : clock_{std::move(clock)}
 {
     sinks_.push_back(consoleSink());
 }
@@ -28,20 +30,38 @@ void NotificationClient::setCooldownMs(std::int64_t cooldownMs)
     cooldown_ms_ = cooldownMs;
 }
 
+void NotificationClient::reset()
+{
+    std::lock_guard<std::mutex> lock{mutex_};
+    last_dispatch_ms_.clear();
+}
+
+std::int64_t NotificationClient::steadyNowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
 bool NotificationClient::notify(Alert const& alert)
 {
     std::vector<Sink> sinksCopy{};
     {
         std::lock_guard<std::mutex> lock{mutex_};
 
+        // Drop entries whose cooldown is over, so the map stays small.
+        std::int64_t const now{clock_()};
+        for (auto it = last_dispatch_ms_.begin(); it != last_dispatch_ms_.end();)
+        {
+            it = (now - it->second >= cooldown_ms_) ? last_dispatch_ms_.erase(it) : std::next(it);
+        }
+
         std::string const key{std::to_string(alert.trackId) + '|' + alert.zoneName};
-        auto const it{last_dispatch_ms_.find(key)};
-        if (it != last_dispatch_ms_.end() && (alert.timestampMs - it->second) < cooldown_ms_)
+        if (!last_dispatch_ms_.emplace(key, now).second)
         {
             return false;
         }
-        last_dispatch_ms_[key] = alert.timestampMs;
-        sinksCopy              = sinks_;
+        sinksCopy = sinks_;
     }
 
     for (Sink const& sink : sinksCopy)

@@ -24,22 +24,22 @@ jobs:
       matrix:
         include:
           - name: Qt 6
-            qt: qt6-base-dev
+            qt: qt6-base-dev qt6-multimedia-dev
             type: Release
             flags: -Wall -Wextra -Werror
             run: ctest
           - name: Qt 5
-            qt: qtbase5-dev
+            qt: qtbase5-dev qtmultimedia5-dev
             type: Release
             flags: -Wall -Wextra -Werror
             run: ctest
           - name: memory checks
-            qt: qt6-base-dev
+            qt: qt6-base-dev qt6-multimedia-dev
             type: RelWithDebInfo
             flags: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
             run: ctest
           - name: thread checks
-            qt: qt6-base-dev
+            qt: qt6-base-dev qt6-multimedia-dev
             type: RelWithDebInfo
             flags: -fsanitize=thread
             # Fixed addresses, which ThreadSanitizer needs on recent kernels.
@@ -86,7 +86,7 @@ jobs:
         timeout-minutes: 10
         run: |
           sudo apt-get update
-          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends qt6-base-dev libopencv-dev clang-tidy
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends qt6-base-dev qt6-multimedia-dev libopencv-dev clang-tidy
       - name: clang-tidy
         run: |
           cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
