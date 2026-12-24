@@ -400,7 +400,7 @@ TEST(MainWindow, ZonesCanBeDrawnWithTheKeyboardShortcuts)
     auto* const video{window.findChild<VideoWidget*>()};
 
     button(window, "Add zone")->click();  // there is no video to draw on yet
-    EXPECT_FALSE(button(window, "Finish")->isVisible());
+    EXPECT_TRUE(button(window, "Finish")->isHidden());
 
     video->setFrame(QImage(video->size(), QImage::Format_RGB888));
     button(window, "Add zone")->click();
@@ -418,8 +418,98 @@ TEST(MainWindow, ZonesCanBeDrawnWithTheKeyboardShortcuts)
 
     button(window, "Add zone")->click();
     QTest::keyClick(video, Qt::Key_Escape);
-    EXPECT_FALSE(button(window, "Finish")->isVisible());
+    EXPECT_TRUE(button(window, "Finish")->isHidden());
     EXPECT_EQ(zoneNames(window).size(), 1);
+}
+
+TEST(MainWindow, AZoneKeepsItsNameAndTypeWhenItsShapeIsEdited)
+{
+    using ZoneGuardAI::UI::VideoWidget;
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    QString const path{newSettingsPath()};
+    {
+        MainWindow window{path};
+        window.show();
+        auto* const video{window.findChild<VideoWidget*>()};
+        EXPECT_FALSE(button(window, "Edit shape")->isEnabled());
+        drawZone(window);
+        rename(window, "Bed");
+        window.findChild<QComboBox*>("zoneType")->setCurrentIndex(1);
+
+        button(window, "Edit shape")->click();
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, QPoint(100, 50));
+        EXPECT_EQ(video->editPoints().size(), 4);
+        button(window, "Cancel")->click();
+        button(window, "Edit shape")->click();
+        EXPECT_EQ(video->editPoints().size(), 3);  // cancelling changed nothing
+
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, QPoint(100, 50));
+        button(window, "Undo")->click();
+        EXPECT_EQ(video->editPoints().size(), 3);
+        EXPECT_FALSE(button(window, "Undo")->isEnabled());
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, QPoint(100, 50));
+        button(window, "Finish")->click();
+        EXPECT_EQ(zoneNames(window), QStringList{"Bed (rest area)"});
+    }
+    MainWindow window{path};  // the new shape was saved
+    window.show();
+    auto* const video{window.findChild<VideoWidget*>()};
+    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
+    window.findChild<QListWidget*>("zoneList")->setCurrentRow(0);
+    button(window, "Edit shape")->click();
+    EXPECT_EQ(video->editPoints().size(), 4);
+}
+
+TEST(MainWindow, AShapeThatCrossesItselfIsRefused)
+{
+    using ZoneGuardAI::UI::VideoWidget;
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    auto* const video{window.findChild<VideoWidget*>()};
+    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
+    button(window, "Add zone")->click();
+    for (QPoint const& point :
+         {QPoint(50, 50), QPoint(250, 200), QPoint(250, 50), QPoint(50, 200)})
+    {
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, point);
+    }
+    button(window, "Finish")->click();
+    EXPECT_TRUE(zoneNames(window).isEmpty());
+    EXPECT_TRUE(visibleText(window).contains("The lines cross each other"));
+    EXPECT_EQ(video->editPoints().size(), 4);  // still there to be corrected
+
+    button(window, "Undo")->click();
+    button(window, "Finish")->click();
+    EXPECT_EQ(zoneNames(window), QStringList{"Zone 1"});
+}
+
+TEST(MainWindow, ZonesCanBeDrawnOnTheLastPictureAfterStopping)
+{
+    using ZoneGuardAI::UI::VideoWidget;
+    using ZoneGuardAI::Vision::FrameSource;
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    auto* const video{window.findChild<VideoWidget*>()};
+    window.findChild<FrameSource*>()->setOpener(
+        [](QString const&) { return std::make_unique<cv::VideoCapture>(); });
+    auto* const source{sourceEdit(window)};
+    source->setText("1");
+    button(window, "Start")->click();
+    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
+    button(window, "Add zone")->click();
+    window.findChild<QPushButton*>("startStop")->click();
+    EXPECT_TRUE(video->hasFrame());
+    EXPECT_FALSE(button(window, "Finish")->isHidden());  // stopping does not end the drawing
+
+    source->setText("2");  // another camera: neither the picture nor the drawing fits
+    button(window, "Start")->click();
+    EXPECT_FALSE(video->hasFrame());
+    EXPECT_TRUE(button(window, "Finish")->isHidden());
 }
 }  // namespace
 

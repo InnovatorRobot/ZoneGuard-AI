@@ -24,7 +24,7 @@ enum class ZoneType
  *
  * The polygon is stored in normalized coordinates (each component in [0, 1])
  * so a zone is resolution-independent and follows the video when the frame
- * size changes. Helpers convert to pixel space and answer containment queries.
+ * size changes.
  */
 struct Zone
 {
@@ -35,12 +35,20 @@ struct Zone
     // Unique among the zones of a source, from 1; 0 stands for the full frame.
     std::int32_t id{0};
 
-    /** Polygon mapped to pixel coordinates for a given frame size. */
-    std::vector<cv::Point> toPixelPolygon(cv::Size frameSize) const;
-
     /** True when a normalized point lies inside (or on) the polygon. */
     bool containsNormalized(cv::Point2f normalizedPoint) const;
 };
+
+enum class PolygonProblem
+{
+    None,
+    TooFewPoints,
+    LinesCross,  // "inside" would be ambiguous
+    TooSmall     // less than 0.1 % of the frame, too small for anybody to be in
+};
+
+/** Why a normalized polygon cannot be used as a zone. */
+PolygonProblem findProblem(std::vector<cv::Point2f> const& polygon);
 
 /**
  * Holds the configured monitoring zones and answers containment queries.

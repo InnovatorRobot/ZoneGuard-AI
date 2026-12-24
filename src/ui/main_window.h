@@ -93,6 +93,7 @@ class MainWindow : public QMainWindow
     /** Switch to the zones that belong to a source. */
     void useZonesOf(QString const& sourceKey);
     void onZonesChanged();
+    void stopEditingZones();
     Core::FallSettings fallSettings() const;
     void setEditingZones(bool editing);
     void refreshZoneList();
@@ -108,6 +109,7 @@ class MainWindow : public QMainWindow
     void updateAlertList();
     void onAcknowledge();
     void onUndoDelete();
+    void onEditZone();
     QString freeZoneName() const;
     /** Refresh the status label in the header. */
     void updateStatus();
@@ -148,6 +150,8 @@ class MainWindow : public QMainWindow
     // Permanent warning shown whenever falls cannot be detected.
     QLabel* problem_banner_{nullptr};
     QPushButton* draw_zone_button_{nullptr};
+    QPushButton* edit_zone_button_{nullptr};
+    QPushButton* undo_point_button_{nullptr};
     QPushButton* finish_zone_button_{nullptr};
     QPushButton* cancel_zone_button_{nullptr};
     QPushButton* delete_zone_button_{nullptr};
@@ -184,6 +188,7 @@ class MainWindow : public QMainWindow
     bool running_{false};
     bool connecting_{false};  // running, but the source is not open yet
     bool editing_zones_{false};
+    std::int32_t edited_zone_id_{0};  // 0: a new zone
 };
 
 }  // namespace UI

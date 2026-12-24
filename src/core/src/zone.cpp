@@ -8,19 +8,62 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
-std::vector<cv::Point> Zone::toPixelPolygon(cv::Size frameSize) const
+namespace
 {
-    std::vector<cv::Point> pixels{};
-    pixels.reserve(polygon.size());
+constexpr double kMinArea{0.001};
 
-    float const width{static_cast<float>(frameSize.width)};
-    float const height{static_cast<float>(frameSize.height)};
-    for (cv::Point2f const& vertex : polygon)
+/** Positive when a, b, c turn one way, negative the other way, 0 on a line. */
+double turn(cv::Point2d a, cv::Point2d b, cv::Point2d c)
+{
+    return (b - a).cross(c - a);
+}
+
+/** Whether c, known to be on the line through a and b, lies between them. */
+bool isBetween(cv::Point2d a, cv::Point2d b, cv::Point2d c)
+{
+    return (c - a).dot(c - b) <= 0.0;
+}
+
+/** Whether the lines a-b and c-d cross or touch. */
+bool linesMeet(cv::Point2d a, cv::Point2d b, cv::Point2d c, cv::Point2d d)
+{
+    double const c_side{turn(a, b, c)};
+    double const d_side{turn(a, b, d)};
+    double const a_side{turn(c, d, a)};
+    double const b_side{turn(c, d, b)};
+    if (((c_side > 0.0 && d_side < 0.0) || (c_side < 0.0 && d_side > 0.0)) &&
+        ((a_side > 0.0 && b_side < 0.0) || (a_side < 0.0 && b_side > 0.0)))
     {
-        pixels.emplace_back(static_cast<std::int32_t>(vertex.x * width),
-                            static_cast<std::int32_t>(vertex.y * height));
+        return true;
     }
-    return pixels;
+    return (c_side == 0.0 && isBetween(a, b, c)) || (d_side == 0.0 && isBetween(a, b, d)) ||
+           (a_side == 0.0 && isBetween(c, d, a)) || (b_side == 0.0 && isBetween(c, d, b));
+}
+}  // namespace
+
+PolygonProblem findProblem(std::vector<cv::Point2f> const& polygon)
+{
+    std::size_t const count{polygon.size()};
+    if (count < 3U)
+    {
+        return PolygonProblem::TooFewPoints;
+    }
+    // Lines that share a point always meet, so only the others are compared.
+    for (std::size_t i{0}; i < count; ++i)
+    {
+        for (std::size_t j{i + 2U}; j < count; ++j)
+        {
+            bool const sharePoint{(j + 1U) % count == i};
+            if (!sharePoint && linesMeet(polygon[i],
+                                         polygon[i + 1U],
+                                         polygon[j],
+                                         polygon[(j + 1U) % count]))
+            {
+                return PolygonProblem::LinesCross;
+            }
+        }
+    }
+    return cv::contourArea(polygon) < kMinArea ? PolygonProblem::TooSmall : PolygonProblem::None;
 }
 
 bool Zone::containsNormalized(cv::Point2f normalizedPoint) const

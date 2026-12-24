@@ -158,6 +158,11 @@ are analysed, because a fall can then be missed.
 With no zones, the full frame is monitored. Once you draw a zone, only enabled
 zones raise alerts. A fall inside overlapping zones is reported for each of them.
 
+Draw a zone with **Add zone**, or select one and press **Edit shape**. Drag a point
+to move it, click a line to add a point and right-click a point to remove it.
+Ctrl+Z takes back the last change. Zones whose lines cross or that are too small
+are refused. After **Stop** the last picture stays, so you can also draw on that.
+
 Select a zone in the list to rename it and to choose its type:
 
 - **Monitor**: falls and long lying raise alerts.

@@ -225,50 +225,7 @@ std::vector<TrackInput> nmsTrackInputs(std::vector<TrackInput> inputs, float iou
     }
     return kept;
 }
-
-// Draw a monitoring zone polygon (and its name) onto the frame.
-void drawZone(cv::Mat& canvas,
-              Zone const& zone,
-              cv::Size frameSize,
-              cv::Scalar const& color,
-              std::int32_t thickness)
-{
-    std::vector<cv::Point> const points{zone.toPixelPolygon(frameSize)};
-    if (points.size() < 2U)
-    {
-        return;
-    }
-
-    std::vector<std::vector<cv::Point>> const polygons{points};
-    cv::polylines(canvas, polygons, /*isClosed=*/true, color, thickness, cv::LINE_AA);
-
-    if (!zone.name.empty())
-    {
-        cv::putText(canvas,
-                    zone.name,
-                    points.front() + cv::Point(4, 16),
-                    cv::FONT_HERSHEY_SIMPLEX,
-                    0.5,
-                    color,
-                    1,
-                    cv::LINE_AA);
-    }
-}
 }  // namespace
-
-cv::Scalar Pipeline::zoneColor(ZoneType type)
-{
-    switch (type)
-    {
-        case ZoneType::Rest:
-            return {255, 128, 192};
-        case ZoneType::Ignore:
-            return {160, 160, 160};
-        case ZoneType::Monitor:
-            break;
-    }
-    return {255, 255, 0};
-}
 
 Pipeline::Pipeline()
 {
@@ -592,7 +549,9 @@ void Pipeline::run()
 
         std::int32_t numDetections{0};
         double inferenceMs{0.0};
-        cv::Mat const annotated{process(frame, elapsedMs, numDetections, inferenceMs)};
+        std::vector<std::int32_t> alarmZoneIds{};
+        cv::Mat const annotated{
+            process(frame, elapsedMs, numDetections, inferenceMs, alarmZoneIds)};
 
         FrameCallback frameCallback;
         StatsCallback statsCallback;
@@ -604,7 +563,7 @@ void Pipeline::run()
 
         if (frameCallback)
         {
-            frameCallback(annotated);
+            frameCallback(annotated, alarmZoneIds);
         }
         if (statsCallback)
         {
@@ -616,7 +575,8 @@ void Pipeline::run()
 cv::Mat Pipeline::process(cv::Mat const& bgr,
                           double elapsedMs,
                           std::int32_t& numDetections,
-                          double& inferenceMs)
+                          double& inferenceMs,
+                          std::vector<std::int32_t>& alarmZoneIds)
 {
     cv::Mat canvas{bgr};  // shared until we draw; clone only if we annotate
 
@@ -692,15 +652,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         double actionMs{0.0};
 
         canvas = bgr.clone();
-
-        // Draw the monitoring zones underneath the detections/skeletons.
-        for (Zone const& zone : monitor.zones())
-        {
-            if (zone.enabled)
-            {
-                drawZone(canvas, zone, bgr.size(), zoneColor(zone.type), 2);
-            }
-        }
 
         if (pose_loaded_)
         {
@@ -809,19 +760,11 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
 
                 if (isAlert)
                 {
-                    for (std::size_t const index : monitor.zonesAt(bodyPoint, bgr.size()))
-                    {
-                        drawZone(canvas,
-                                 monitor.zones()[index],
-                                 bgr.size(),
-                                 cv::Scalar(0, 0, 255),
-                                 3);
-                    }
-
                     std::string areaNames{};
                     for (ZoneMonitor::Area const& area : areas)
                     {
                         areaNames += (areaNames.empty() ? "" : ", ") + area.name;
+                        alarmZoneIds.push_back(area.zoneId);
                     }
                     cv::putText(canvas,
                                 cv::format("ALERT: %s", areaNames.c_str()),

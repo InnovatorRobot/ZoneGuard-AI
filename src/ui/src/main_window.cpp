@@ -148,11 +148,8 @@ void setStyleProperty(QWidget& widget, char const* name, QVariant const& value)
 /** A swatch in the colour in which the zone is drawn on the video. */
 QIcon zoneIcon(Core::ZoneType type)
 {
-    cv::Scalar const bgr{Pipeline::zoneColor(type)};
     QPixmap pixmap{14, 14};
-    pixmap.fill(QColor{static_cast<int>(bgr[2]),
-                       static_cast<int>(bgr[1]),
-                       static_cast<int>(bgr[0])});
+    pixmap.fill(VideoWidget::zoneColor(type));
     return QIcon{pixmap};
 }
 }  // namespace
@@ -203,14 +200,15 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
         status_label_->setText(tr("Not monitoring: models missing"));
     }
 
-    pipeline_->setFrameCallback([this](cv::Mat const& bgrFrame) {
+    pipeline_->setFrameCallback([this](cv::Mat const& bgrFrame,
+                                       std::vector<std::int32_t> const& alarmZoneIds) {
         cv::Mat const frameCopy{bgrFrame.clone()};
         QMetaObject::invokeMethod(
             this,
-            [this, frameCopy] {
+            [this, frameCopy, alarmZoneIds] {
                 if (running_)  // else processed after the user pressed Stop
                 {
-                    video_->setFrame(toQImage(frameCopy));
+                    video_->setFrame(toQImage(frameCopy), alarmZoneIds);
                 }
             },
             Qt::QueuedConnection);
@@ -274,6 +272,8 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
 
     // --- Zone editor + settings + alerts wiring (Part 9) ---
     connect(draw_zone_button_, &QPushButton::clicked, this, &MainWindow::onDrawZone);
+    connect(edit_zone_button_, &QPushButton::clicked, this, &MainWindow::onEditZone);
+    connect(undo_point_button_, &QPushButton::clicked, video_.get(), &VideoWidget::undo);
     connect(finish_zone_button_, &QPushButton::clicked, this, &MainWindow::onFinishZone);
     connect(cancel_zone_button_, &QPushButton::clicked, this, &MainWindow::onCancelZone);
     connect(delete_zone_button_, &QPushButton::clicked, this, &MainWindow::onDeleteZone);
@@ -303,7 +303,7 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
     });
     connect(acknowledge_button_, &QPushButton::clicked, this, &MainWindow::onAcknowledge);
     connect(undo_delete_button_, &QPushButton::clicked, this, &MainWindow::onUndoDelete);
-    connect(video_.get(), &VideoWidget::editFinished, finish_zone_button_, &QPushButton::click);
+    connect(video_.get(), &VideoWidget::editFinished, this, &MainWindow::onFinishZone);
     connect(video_.get(), &VideoWidget::editCancelled, this, &MainWindow::onCancelZone);
     connect(theme_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         useTheme();
@@ -325,8 +325,9 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
                 this,
                 &MainWindow::onFallSettingsChanged);
     }
-    connect(video_.get(), &VideoWidget::editPointsChanged, this, [this](int count) {
-        finish_zone_button_->setEnabled(editing_zones_ && count >= 3);
+    connect(video_.get(), &VideoWidget::editPointsChanged, this, [this] {
+        finish_zone_button_->setEnabled(video_->editPoints().size() >= 3);
+        undo_point_button_->setEnabled(video_->canUndo());
     });
 
     save_timer_ = new QTimer(this);
@@ -493,10 +494,12 @@ QWidget* MainWindow::buildZonesPage()
     draw_zone_button_->setProperty("role", "primary");
     finish_zone_button_ = new QPushButton(tr("Finish"), page);
     finish_zone_button_->setProperty("role", "primary");
+    undo_point_button_  = new QPushButton(tr("Undo"), page);
     cancel_zone_button_ = new QPushButton(tr("Cancel"), page);
     auto* const draw_layout{new QHBoxLayout{}};
     draw_layout->addWidget(draw_zone_button_);
     draw_layout->addWidget(finish_zone_button_);
+    draw_layout->addWidget(undo_point_button_);
     draw_layout->addWidget(cancel_zone_button_);
 
     zone_name_edit_ = new QLineEdit(page);
@@ -516,11 +519,14 @@ QWidget* MainWindow::buildZonesPage()
     addField(*details, tr("&Name"), zone_name_edit_);
     addField(*details, tr("&Type"), zone_type_combo_);
 
+    edit_zone_button_ = new QPushButton(tr("Edit shape"), page);
+    edit_zone_button_->setToolTip(tr("Move, add or remove points on the video"));
     delete_zone_button_ = new QPushButton(tr("Delete"), page);
     delete_zone_button_->setProperty("role", "danger");
     undo_delete_button_ = new QPushButton(tr("Undo delete"), page);
     undo_delete_button_->hide();
     auto* const delete_layout{new QHBoxLayout{}};
+    delete_layout->addWidget(edit_zone_button_);
     delete_layout->addWidget(delete_zone_button_);
     delete_layout->addWidget(undo_delete_button_);
     delete_layout->addStretch();
@@ -689,7 +695,6 @@ void MainWindow::onStartStop()
         source_->stop();
         setRunningState(false);
         status_label_->setText(tr("Stopped"));
-        video_->clear();
         return;
     }
 
@@ -980,44 +985,74 @@ void MainWindow::onDrawZone()
         status_label_->setText(tr("Start a video first, then draw the zone on it"));
         return;
     }
+    edited_zone_id_ = 0;
+    video_->startDrawing();
     setEditingZones(true);
-    video_->setEditMode(true);
-    video_->setFocus();
+}
+
+void MainWindow::onEditZone()
+{
+    int const row{zone_list_->currentRow()};
+    if (row < 0 || row >= static_cast<int>(zones_.size()))
+    {
+        return;
+    }
+    if (!video_->hasFrame())
+    {
+        status_label_->setText(tr("Start a video first, then edit the zone on it"));
+        return;
+    }
+    Core::Zone const& zone{zones_[static_cast<std::size_t>(row)]};
+    edited_zone_id_ = zone.id;
+    video_->startEditing(zone);
+    setEditingZones(true);
 }
 
 void MainWindow::onFinishZone()
 {
-    QVector<QPointF> const points{video_->editPoints()};
-    if (points.size() < 3)
+    std::vector<cv::Point2f> polygon{video_->editPolygon()};
+    Core::PolygonProblem const problem{Core::findProblem(polygon)};
+    if (problem != Core::PolygonProblem::None)
     {
-        status_label_->setText(tr("A zone needs at least 3 points"));
+        status_label_->setText(VideoWidget::describe(problem));
         return;
     }
 
-    Core::Zone zone{};
-    zone.id      = next_zone_id_++;
-    zone.name    = freeZoneName().toStdString();
-    zone.enabled = true;
-    zone.polygon.reserve(points.size());
-    for (QPointF const& point : points)
+    auto const edited{std::find_if(zones_.begin(), zones_.end(), [this](Core::Zone const& zone) {
+        return zone.id == edited_zone_id_;
+    })};
+    int row{static_cast<int>(edited - zones_.begin())};
+    if (edited != zones_.end())
     {
-        zone.polygon.emplace_back(static_cast<float>(point.x()), static_cast<float>(point.y()));
+        edited->polygon = std::move(polygon);
+        status_label_->setText(tr("Changed %1").arg(QString::fromStdString(edited->name)));
     }
-    zones_.push_back(std::move(zone));
+    else
+    {
+        Core::Zone zone{};
+        zone.id      = next_zone_id_++;
+        zone.name    = freeZoneName().toStdString();
+        zone.polygon = std::move(polygon);
+        zones_.push_back(std::move(zone));
+        row = static_cast<int>(zones_.size()) - 1;
+        status_label_->setText(tr("Added zone (%1 total)").arg(static_cast<int>(zones_.size())));
+    }
+    stopEditingZones();
     onZonesChanged();
-
-    video_->setEditMode(false);
-    setEditingZones(false);
     refreshZoneList();
-    zone_list_->setCurrentRow(static_cast<int>(zones_.size()) - 1);
-    status_label_->setText(tr("Added zone (%1 total)").arg(static_cast<int>(zones_.size())));
+    zone_list_->setCurrentRow(row);
 }
 
 void MainWindow::onCancelZone()
 {
-    video_->setEditMode(false);
+    stopEditingZones();
+    status_label_->setText(tr("Cancelled, the zones have not changed"));
+}
+
+void MainWindow::stopEditingZones()
+{
+    video_->stopEditing();
     setEditingZones(false);
-    status_label_->setText(tr("Zone drawing cancelled"));
 }
 
 void MainWindow::onDeleteZone()
@@ -1116,12 +1151,19 @@ void MainWindow::onZoneRenamed()
 void MainWindow::onZonesChanged()
 {
     pipeline_->setZones(zones_);
+    video_->setZones(zones_);
     settings_.zones[settings_.lastSourceKey] = zones_;
     scheduleSave();
 }
 
 void MainWindow::useZonesOf(QString const& sourceKey)
 {
+    if (sourceKey != settings_.lastSourceKey)
+    {
+        // The picture and a half-drawn zone belong to the previous source.
+        video_->clear();
+        stopEditingZones();
+    }
     settings_.lastSourceKey = sourceKey;
     auto const saved{settings_.zones.find(sourceKey)};
     zones_ = (saved != settings_.zones.end()) ? saved->second : std::vector<Core::Zone>{};
@@ -1130,6 +1172,7 @@ void MainWindow::useZonesOf(QString const& sourceKey)
         next_zone_id_ = std::max(next_zone_id_, zone.id + 1);
     }
     pipeline_->setZones(zones_);
+    video_->setZones(zones_);
     undo_delete_button_->hide();  // it belongs to the previous source
     refreshZoneList();
 }
@@ -1176,6 +1219,7 @@ void MainWindow::updateZoneDetails()
         selected ? QString::fromStdString(zones_[static_cast<std::size_t>(row)].name) : QString{});
     QSignalBlocker const blocker{zone_type_combo_};
     zone_type_combo_->setEnabled(selected && !editing_zones_);
+    edit_zone_button_->setEnabled(selected && !editing_zones_);
     delete_zone_button_->setEnabled(selected && !editing_zones_);
     QString hint{};
     if (selected)
@@ -1232,6 +1276,7 @@ void MainWindow::setRunningState(bool running)
     connecting_ = false;
     if (!running)
     {
+        video_->setStill();  // it stays, so that zones can be drawn on it
         camera_problem_.clear();
         speed_problem_.clear();
         updateBanner();
@@ -1249,8 +1294,8 @@ void MainWindow::setEditingZones(bool editing)
     draw_zone_button_->setEnabled(!editing);
     draw_zone_button_->setVisible(!editing);
     finish_zone_button_->setVisible(editing);
+    undo_point_button_->setVisible(editing);
     cancel_zone_button_->setVisible(editing);
-    finish_zone_button_->setEnabled(editing && video_->editPoints().size() >= 3);
     undo_delete_button_->setEnabled(!editing);
     zone_list_->setEnabled(!editing);
     updateZoneDetails();
