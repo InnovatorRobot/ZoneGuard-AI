@@ -28,6 +28,9 @@ class AlertNotifier : public QObject
     /** Notify through every enabled channel. */
     void notify(QString const& title, QString const& text);
 
+    /** Silence the alarm that is playing now. */
+    void stopSound();
+
     /** Why an enabled channel cannot reach the user, or empty when all is well. */
     QString problem() const;
 

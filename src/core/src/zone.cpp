@@ -69,7 +69,7 @@ ZoneMonitor::Coverage ZoneMonitor::coverageAt(cv::Point2f pixelPoint, cv::Size f
             return {{}, true};
         }
         coverage.lyingIsNormal = coverage.lyingIsNormal || zone.type == ZoneType::Rest;
-        coverage.areas.push_back(zone.name);
+        coverage.areas.push_back({zone.id, zone.name});
     }
 
     bool const hasMonitorZone{std::any_of(zones_.begin(), zones_.end(), [](Zone const& zone) {
@@ -77,7 +77,7 @@ ZoneMonitor::Coverage ZoneMonitor::coverageAt(cv::Point2f pixelPoint, cv::Size f
     })};
     if (coverage.areas.empty() && !hasMonitorZone)
     {
-        coverage.areas.emplace_back(kFullFrameName);
+        coverage.areas.push_back({0, kFullFrameName});
     }
     return coverage;
 }

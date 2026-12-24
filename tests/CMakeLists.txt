@@ -22,7 +22,13 @@ target_compile_definitions(core_tests PRIVATE
 target_link_libraries(core_tests PRIVATE zoneguard_core GTest::gtest_main)
 
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
-add_executable(ui_tests main_window_test.cpp frame_source_test.cpp)
+add_executable(ui_tests
+    main_window_test.cpp
+    frame_source_test.cpp
+    settings_store_test.cpp
+    source_address_test.cpp
+    theme_test.cpp
+)
 target_compile_definitions(ui_tests PRIVATE
     ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )

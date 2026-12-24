@@ -50,6 +50,9 @@ class Pipeline
     Pipeline(Pipeline const&)            = delete;
     Pipeline& operator=(Pipeline const&) = delete;
 
+    /** BGR colour in which zones of a type are drawn on the video. */
+    static cv::Scalar zoneColor(ZoneType type);
+
     /** Load models. `modelsDir` holds detector.onnx etc. Safe before start(). */
     bool loadModels(std::string const& modelsDir);
 

@@ -55,9 +55,13 @@ ZoneGuard-AI/
 │   │   ├── pipeline.*      # threaded processing pipeline
 │   │   └── types.h         # shared detection types
 │   ├── vision/
-│   │   └── frame_source.*  # threaded camera/file/RTSP capture
+│   │   ├── frame_source.*  # threaded camera/file/RTSP capture
+│   │   └── source_address.* # hides passwords in camera addresses
 │   └── ui/
 │       ├── alert_notifier.* # alarm sound + desktop notification
+│       ├── theme.*         # colours of the dark and light themes
+│       ├── control_style.* # flat check, combo and spin boxes
+│       ├── settings_store.* # saved zones and settings (JSON)
 │       ├── video_widget.*  # QPainter frame + overlay rendering
 │       └── main_window.*   # controls + status bar
 ├── models/onnx/            # exported ONNX models + manifests
@@ -106,9 +110,24 @@ Enter a **source** in the toolbar:
 - local video file path
 - stream URL: `rtsp://...` or `http://...`
 
-Then press **Start**.
+Then press **Start**. Opening a camera can take a few seconds; **Cancel** stops
+waiting at any time.
+
+Once started, the window shows a camera address without its login details, and
+passwords are never saved. After restarting the app, type the full address again
+for a camera that needs a password.
+
+### Saved zones and settings
+
+Zones are saved per camera or video, together with the settings, in
+`settings.json` in the app's configuration folder (`~/.config/ZoneGuard-AI` on
+Linux). If that file is damaged, the app says so, keeps it as
+`settings.json.damaged` and monitors the full frame.
 
 ### Alerts and lost cameras
+
+A red bar above the video shows the latest alert until you press **Acknowledge**,
+which also stops the alarm sound. The **Alerts** tab keeps the list.
 
 Alerts play an alarm sound and show a desktop notification. Use **Send test
 alert** to check that you can hear and see them on your computer.
@@ -139,7 +158,7 @@ are analysed, because a fall can then be missed.
 With no zones, the full frame is monitored. Once you draw a zone, only enabled
 zones raise alerts. A fall inside overlapping zones is reported for each of them.
 
-Select a zone in the list to choose its type:
+Select a zone in the list to rename it and to choose its type:
 
 - **Monitor**: falls and long lying raise alerts.
 - **Rest area** (bed, sofa): lying down is normal; falls still raise alerts.

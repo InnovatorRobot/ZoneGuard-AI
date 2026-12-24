@@ -1,8 +1,12 @@
 #include "ui/video_widget.h"
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPolygon>
+
+#include "ui/theme.h"
 
 namespace ZoneGuardAI
 {
@@ -10,12 +14,8 @@ namespace UI
 {
 VideoWidget::VideoWidget(QWidget* parent) : QWidget(parent)
 {
-    setAttribute(Qt::WA_OpaquePaintEvent);
     setMinimumSize(320, 240);
-    QPalette pal{palette()};
-    pal.setColor(QPalette::Window, Qt::black);
-    setAutoFillBackground(true);
-    setPalette(pal);
+    setAccessibleName(tr("Video"));
 }
 
 void VideoWidget::setFrame(QImage const& frame)
@@ -33,6 +33,7 @@ void VideoWidget::clear()
 void VideoWidget::setEditMode(bool enabled)
 {
     edit_mode_ = enabled;
+    setFocusPolicy(enabled ? Qt::StrongFocus : Qt::NoFocus);
     edit_points_.clear();
     setCursor(enabled ? Qt::CrossCursor : Qt::ArrowCursor);
     emit editPointsChanged(edit_points_.size());
@@ -79,24 +80,93 @@ void VideoWidget::mousePressEvent(QMouseEvent* event)
     update();
 }
 
+void VideoWidget::keyPressEvent(QKeyEvent* event)
+{
+    if (!edit_mode_)
+    {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+    switch (event->key())
+    {
+        case Qt::Key_Backspace:
+            if (!edit_points_.isEmpty())
+            {
+                edit_points_.removeLast();
+                emit editPointsChanged(edit_points_.size());
+                update();
+            }
+            break;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            emit editFinished();
+            break;
+        case Qt::Key_Escape:
+            emit editCancelled();
+            break;
+        default:
+            QWidget::keyPressEvent(event);
+            break;
+    }
+}
+
 void VideoWidget::paintEvent(QPaintEvent* /*event*/)
 {
+    Theme const& theme{currentTheme()};
     QPainter painter(this);
-    painter.fillRect(rect(), Qt::black);
+    painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+
+    QPainterPath card{};
+    card.addRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 12.0, 12.0);
+    painter.fillPath(card, frame_.isNull() ? theme.surface : QColor{Qt::black});
 
     if (frame_.isNull())
     {
-        painter.setPen(Qt::gray);
-        painter.drawText(rect(), Qt::AlignCenter, tr("No video"));
+        painter.setPen(theme.outline);
+        painter.drawPath(card);
+
+        QFont font{painter.font()};
+        font.setPointSizeF(font.pointSizeF() * 1.4);
+        QRect const title{0, height() / 2 - 40, width(), 40};
+        painter.setFont(font);
+        painter.setPen(theme.text);
+        painter.drawText(title, Qt::AlignCenter, tr("No video"));
+        painter.setFont(this->font());
+        painter.setPen(theme.textMuted);
+        painter.drawText(QRect{20, title.bottom() + 1, width() - 40, 60},
+                         Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap,
+                         tr("Enter a camera or choose a video file above, then press Start."));
         return;
     }
 
     // Scale to fit while preserving aspect ratio (letterbox), centered.
     QRect const target{frameTargetRect()};
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.setClipPath(card);
     painter.drawImage(target, frame_);
+    painter.setClipping(false);
 
-    if (!edit_mode_ || edit_points_.isEmpty())
+    if (edit_mode_)
+    {
+        paintEditOverlay(painter, target);
+    }
+}
+
+void VideoWidget::paintEditOverlay(QPainter& painter, QRect const& target)
+{
+    QString const hint{
+        edit_points_.size() < 3
+            ? tr("Click around the area to add points (%1 of at least 3)").arg(edit_points_.size())
+            : tr("Enter: finish   Backspace: remove last point   Esc: cancel")};
+    QRect box{painter.fontMetrics().boundingRect(hint).adjusted(-14, -8, 14, 8)};
+    box.moveCenter(QPoint{width() / 2, 14 + box.height() / 2});
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor{0, 0, 0, 200});
+    painter.drawRoundedRect(box, 8, 8);
+    painter.setPen(Qt::white);
+    painter.drawText(box, Qt::AlignCenter, hint);
+    painter.setBrush(Qt::NoBrush);
+
+    if (edit_points_.isEmpty())
     {
         return;
     }

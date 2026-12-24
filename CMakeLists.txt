@@ -97,6 +97,16 @@ add_library(zoneguard_ui STATIC
     src/ui/video_widget.h
     src/ui/main_window.h
     src/vision/src/frame_source.cpp
+    src/vision/source_address.h
+    src/vision/src/source_address.cpp
+    src/ui/control_style.h
+    src/ui/src/control_style.cpp
+    src/ui/theme.h
+    src/ui/src/theme.cpp
+    src/ui/alert_item_delegate.h
+    src/ui/src/alert_item_delegate.cpp
+    src/ui/settings_store.h
+    src/ui/src/settings_store.cpp
     src/ui/src/alert_notifier.cpp
     src/ui/src/video_widget.cpp
     src/ui/src/main_window.cpp

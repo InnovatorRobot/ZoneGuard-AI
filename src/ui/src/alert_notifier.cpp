@@ -68,11 +68,16 @@ AlertNotifier::AlertNotifier(QObject* parent) : QObject(parent)
 void AlertNotifier::setSoundEnabled(bool enabled)
 {
     sound_enabled_ = enabled;
-#ifdef ZONEGUARD_HAS_MULTIMEDIA
     if (!enabled)
     {
-        alarm_->stop();
+        stopSound();
     }
+}
+
+void AlertNotifier::stopSound()
+{
+#ifdef ZONEGUARD_HAS_MULTIMEDIA
+    alarm_->stop();
 #endif
 }
 
