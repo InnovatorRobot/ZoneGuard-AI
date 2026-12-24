@@ -1,8 +1,12 @@
 #include "ui/main_window.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDockWidget>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -133,6 +137,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     zones_group_layout->addWidget(zone_hint_label_);
     zones_group_layout->addWidget(zone_list_);
     zones_group_layout->addLayout(zone_buttons);
+    // Same order as Core::ZoneType.
+    zone_type_combo_ = new QComboBox(zones_group);
+    zone_type_combo_->setObjectName(QStringLiteral("zoneType"));
+    zone_type_combo_->addItems({tr("Monitor"), tr("Rest area (bed, sofa)"), tr("Ignore")});
+    zone_type_combo_->setToolTip(
+        tr("Monitor: falls and long lying raise alerts.\n"
+           "Rest area: lying down is normal, falls still raise alerts.\n"
+           "Ignore: nothing raises alerts here."));
+    auto* zone_type_layout{new QFormLayout{}};
+    zone_type_layout->addRow(tr("Selected zone:"), zone_type_combo_);
+    zones_group_layout->addLayout(zone_type_layout);
 
     auto* settings_group{new QGroupBox(tr("Settings"), panel)};
     auto* settings_group_layout{new QVBoxLayout(settings_group)};
@@ -152,12 +167,22 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         settings_layout->addRow(label, spin);
         return spin;
     };
-    confirm_frames_spin_ = add_fall_spin(
-        tr("Frames to confirm a fall:"),
-        tr("Higher values give fewer false alarms but slower alerts. 1 alerts immediately."),
-        30,
-        fall_defaults.requiredFrames);
-    confirm_frames_spin_->setObjectName(QStringLiteral("confirmFrames"));
+    confirm_time_spin_ = new QDoubleSpinBox(settings_group);
+    confirm_time_spin_->setObjectName(QStringLiteral("confirmTime"));
+    confirm_time_spin_->setDecimals(1);
+    confirm_time_spin_->setRange(0.0, 5.0);
+    confirm_time_spin_->setSingleStep(0.1);
+    confirm_time_spin_->setValue(fall_defaults.confirmMs / 1000.0);
+    confirm_time_spin_->setToolTip(
+        tr("Higher values give fewer false alarms but slower alerts. 0 alerts immediately."));
+    settings_layout->addRow(tr("Time to confirm a fall (s):"), confirm_time_spin_);
+    lying_time_spin_ = add_fall_spin(
+        tr("Alert after lying for (s):"),
+        tr("Someone lying outside a rest area for this long raises a \"person on the ground\" "
+           "alert, even if no fall was seen."),
+        3600,
+        qRound(fall_defaults.lyingAlertMs / 1000.0));
+    lying_time_spin_->setObjectName(QStringLiteral("lyingTime"));
     QString const confidence_tip{
         tr("Predictions below this are ignored. Real falls can score under 10 %, so raising "
            "this may miss them.")};
@@ -241,7 +266,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     });
     pipeline_->setAlertCallback([this](Core::Alert const& alert) {
         QString const zoneName{QString::fromStdString(alert.zoneName)};
-        QString const action{QString::fromStdString(alert.action)};
+        QString const action{alert.type == Core::AlertType::Fall ? tr("Fall detected")
+                                                                 : tr("Person on the ground")};
         std::int32_t const trackId{alert.trackId};
         QMetaObject::invokeMethod(
             this,
@@ -252,6 +278,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         QString const text{QString::fromStdString(problem)};
         QMetaObject::invokeMethod(this, [this, text] { onHealth(text); }, Qt::QueuedConnection);
     });
+    pipeline_->setLowFrameRateCallback([this](double fps) {
+        QMetaObject::invokeMethod(this, [this, fps] { onLowFrameRate(fps); }, Qt::QueuedConnection);
+    });
     pipeline_->start();
 
     // --- Capture source + wiring ---
@@ -261,7 +290,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         source_.get(),
         &FrameSource::frameReady,
         this,
-        [this](cv::Mat const& frame) { pipeline_->submit(frame); },
+        [this](cv::Mat const& frame, qint64 timestampMs) { pipeline_->submit(frame, timestampMs); },
         Qt::DirectConnection);
 
     connect(source_.get(), &FrameSource::fpsUpdated, this, &MainWindow::onFps);
@@ -281,6 +310,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(cancel_zone_button_, &QPushButton::clicked, this, &MainWindow::onCancelZone);
     connect(delete_zone_button_, &QPushButton::clicked, this, &MainWindow::onDeleteZone);
     connect(zone_list_, &QListWidget::itemChanged, this, &MainWindow::onZoneItemChanged);
+    connect(zone_list_, &QListWidget::currentRowChanged, this, [this] { updateZoneTypeCombo(); });
+    connect(zone_type_combo_,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this,
+            &MainWindow::onZoneTypeChanged);
     connect(clear_alerts_button_, &QPushButton::clicked, this, &MainWindow::onClearAlerts);
     connect(test_alert_button_, &QPushButton::clicked, this, &MainWindow::onTestAlert);
     connect(sound_check_, &QCheckBox::toggled, this, [this](bool enabled) {
@@ -300,8 +334,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             QOverload<int>::of(&QSpinBox::valueChanged),
             this,
             &MainWindow::onCooldownChanged);
+    connect(confirm_time_spin_,
+            QOverload<double>::of(&QDoubleSpinBox::valueChanged),
+            this,
+            &MainWindow::onFallSettingsChanged);
     for (QSpinBox* const spin :
-         {confirm_frames_spin_, fall_confidence_spin_, lying_confidence_spin_})
+         {lying_time_spin_, fall_confidence_spin_, lying_confidence_spin_})
     {
         connect(spin,
                 QOverload<int>::of(&QSpinBox::valueChanged),
@@ -467,10 +505,25 @@ void MainWindow::onReconnected(qint64 outageMs)
     updateBanner();
 }
 
+void MainWindow::onLowFrameRate(double fps)
+{
+    if (!running_)
+    {
+        return;  // queued before the user pressed Stop
+    }
+    speed_problem_ = fps <= 0.0
+                         ? QString{}
+                         : tr("Falls may be missed: only %1 frames per second are analysed, and at "
+                              "least %2 are needed.")
+                               .arg(fps, 0, 'f', 1)
+                               .arg(Pipeline::kMinFrameRate, 0, 'f', 0);
+    updateBanner();
+}
+
 void MainWindow::updateBanner()
 {
     QStringList problems{};
-    for (QString const& problem : {model_problem_, camera_problem_})
+    for (QString const& problem : {model_problem_, camera_problem_, speed_problem_})
     {
         if (!problem.isEmpty())
         {
@@ -544,6 +597,7 @@ void MainWindow::onFinishZone()
     video_->setEditMode(false);
     setEditingZones(false);
     refreshZoneList();
+    zone_list_->setCurrentRow(static_cast<int>(zones_.size()) - 1);
     status_label_->setText(tr("Added zone (%1 total)").arg(static_cast<int>(zones_.size())));
 }
 
@@ -583,6 +637,28 @@ void MainWindow::onZoneItemChanged(QListWidgetItem* item)
     }
 }
 
+void MainWindow::onZoneTypeChanged(int index)
+{
+    int const row{zone_list_->currentRow()};
+    if (index < 0 || row < 0 || row >= static_cast<int>(zones_.size()))
+    {
+        return;
+    }
+    zones_[static_cast<std::size_t>(row)].type = static_cast<Core::ZoneType>(index);
+    pipeline_->setZones(zones_);
+    refreshZoneList();
+}
+
+void MainWindow::updateZoneTypeCombo()
+{
+    int const row{zone_list_->currentRow()};
+    bool const selected{row >= 0 && row < static_cast<int>(zones_.size())};
+    QSignalBlocker const blocker{zone_type_combo_};
+    zone_type_combo_->setEnabled(selected && !editing_zones_);
+    zone_type_combo_->setCurrentIndex(
+        selected ? static_cast<int>(zones_[static_cast<std::size_t>(row)].type) : -1);
+}
+
 void MainWindow::onClearAlerts()
 {
     alerts_list_->clear();
@@ -596,7 +672,8 @@ void MainWindow::onCooldownChanged(int seconds)
 void MainWindow::onFallSettingsChanged()
 {
     Core::FallSettings settings{};
-    settings.requiredFrames     = confirm_frames_spin_->value();
+    settings.confirmMs          = confirm_time_spin_->value() * 1000.0;
+    settings.lyingAlertMs       = lying_time_spin_->value() * 1000.0;
     settings.minFallConfidence  = static_cast<float>(fall_confidence_spin_->value()) / 100.0F;
     settings.minLyingConfidence = static_cast<float>(lying_confidence_spin_->value()) / 100.0F;
     pipeline_->setFallSettings(settings);
@@ -608,6 +685,7 @@ void MainWindow::setRunningState(bool running)
     if (!running)
     {
         camera_problem_.clear();
+        speed_problem_.clear();
         updateBanner();
     }
     start_stop_button_->setText(running ? tr("Stop") : tr("Start"));
@@ -623,18 +701,31 @@ void MainWindow::setEditingZones(bool editing)
     cancel_zone_button_->setEnabled(editing);
     delete_zone_button_->setEnabled(!editing);
     zone_list_->setEnabled(!editing);
+    updateZoneTypeCombo();
 }
 
 void MainWindow::refreshZoneList()
 {
     QSignalBlocker const blocker{zone_list_};
+    int const row{zone_list_->currentRow()};
     zone_list_->clear();
     for (Core::Zone const& zone : zones_)
     {
-        auto* item{new QListWidgetItem(QString::fromStdString(zone.name), zone_list_)};
+        QString label{QString::fromStdString(zone.name)};
+        if (zone.type == Core::ZoneType::Rest)
+        {
+            label = tr("%1 (rest area)").arg(label);
+        }
+        else if (zone.type == Core::ZoneType::Ignore)
+        {
+            label = tr("%1 (ignored)").arg(label);
+        }
+        auto* item{new QListWidgetItem(label, zone_list_)};
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(zone.enabled ? Qt::Checked : Qt::Unchecked);
     }
+    zone_list_->setCurrentRow(std::min(row, static_cast<int>(zones_.size()) - 1));
+    updateZoneTypeCombo();
     updateZoneHint();
 }
 
@@ -647,9 +738,17 @@ void MainWindow::updateZoneHint()
     }
 
     int enabledCount{0};
+    bool hasMonitorZone{false};
     for (Core::Zone const& zone : zones_)
     {
         enabledCount += zone.enabled ? 1 : 0;
+        hasMonitorZone = hasMonitorZone || zone.type == Core::ZoneType::Monitor;
+    }
+    if (!hasMonitorZone)
+    {
+        zone_hint_label_->setText(
+            tr("The full frame is monitored, except in rest and ignored areas"));
+        return;
     }
     zone_hint_label_->setText(enabledCount == 0
                                   ? tr("All zones are off: no alerts will be raised")

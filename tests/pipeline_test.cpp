@@ -12,7 +12,9 @@ namespace
 {
 using ZoneGuardAI::Core::Alert;
 using ZoneGuardAI::Core::Pipeline;
+using ZoneGuardAI::Core::AlertType;
 using ZoneGuardAI::Core::Zone;
+using ZoneGuardAI::Core::ZoneType;
 using Counts = std::map<std::string, int>;
 
 std::string dataDir(std::string const& name)
@@ -33,6 +35,11 @@ class PipelineTest : public ::testing::Test
         pipeline_.setAlertCallback([this](Alert const& alert) {
             std::lock_guard<std::mutex> lock{mutex_};
             ++alerts_[alert.zoneName];
+            if (first_alert_ms_ < 0)
+            {
+                first_alert_ms_ = processing_ms_;
+            }
+            last_type_ = alert.type;
         });
         pipeline_.setHealthCallback([this](std::string const& problem) {
             std::lock_guard<std::mutex> lock{mutex_};
@@ -41,6 +48,11 @@ class PipelineTest : public ::testing::Test
         pipeline_.setFrameCallback([this](cv::Mat const&) {
             std::lock_guard<std::mutex> lock{mutex_};
             ++processed_;
+            processing_ms_ += frame_ms_;
+        });
+        pipeline_.setLowFrameRateCallback([this](double fps) {
+            std::lock_guard<std::mutex> lock{mutex_};
+            low_rates_.push_back(fps);
         });
         pipeline_.start();
     }
@@ -57,7 +69,8 @@ class PipelineTest : public ::testing::Test
         cv::Mat const frame(384, 384, CV_8UC3, cv::Scalar::all(personVisible ? 255 : 0));
         for (int i{0}; i < count; ++i)
         {
-            pipeline_.submit(frame);
+            submitted_ms_ += frame_ms_;
+            pipeline_.submit(frame, submitted_ms_);
         }
 
         auto const deadline{std::chrono::steady_clock::now() + std::chrono::seconds(60)};
@@ -87,12 +100,18 @@ class PipelineTest : public ::testing::Test
     Counts alerts_{};
     std::vector<std::string> problems_{};
     int processed_{0};
+    int frame_ms_{40};  // set before feeding
+    std::int64_t submitted_ms_{0};
+    std::int64_t processing_ms_{0};
+    std::int64_t first_alert_ms_{-1};
+    AlertType last_type_{AlertType::Fall};
+    std::vector<double> low_rates_{};
     Pipeline pipeline_{};
 };
 
-Zone square(std::string const& name, float from, float to)
+Zone square(std::string const& name, float from, float to, ZoneType type = ZoneType::Monitor)
 {
-    return Zone{name, {{from, from}, {to, from}, {to, to}, {from, to}}, true};
+    return Zone{name, {{from, from}, {to, from}, {to, to}, {from, to}}, true, type};
 }
 
 TEST_F(PipelineTest, FallAlertsOnTheFullFrameByDefault)
@@ -113,10 +132,10 @@ TEST_F(PipelineTest, FallMustLastSeveralFrames)
 
 TEST_F(PipelineTest, FallSettingsAreApplied)
 {
-    pipeline_.setFallSettings({0.05F, 0.05F, 1});
+    pipeline_.setFallSettings({0.05F, 0.05F, 0.0});
     start("clean");
     EXPECT_EQ(feed(true, 60)["Full frame"], 30);
-    pipeline_.setFallSettings({0.95F, 0.95F, 1});  // the stand-in model says 90 %
+    pipeline_.setFallSettings({0.95F, 0.95F, 0.0});  // the stand-in model says 90 %
     EXPECT_TRUE(feed(true, 40).empty());
 }
 
@@ -182,6 +201,62 @@ TEST_F(PipelineTest, ResetStartsWithACleanState)
     pipeline_.reset();
     EXPECT_TRUE(feed(true, 30).empty());
     EXPECT_EQ(feed(true, 30)["Full frame"], 1);
+}
+
+// The stand-in person falls from the first frame on. The action model needs 1.16 s
+// of poses and the fall must last 0.2 s, whatever the camera delivers.
+class PipelineFrameRateTest : public PipelineTest, public ::testing::WithParamInterface<int>
+{};
+
+TEST_P(PipelineFrameRateTest, AlertsAtTheSameTime)
+{
+    frame_ms_ = 1000 / GetParam();
+    start("clean");
+    EXPECT_FALSE(feed(true, 2 * GetParam()).empty());
+    EXPECT_GE(first_alert_ms_, 1300);
+    EXPECT_LE(first_alert_ms_, 1500);
+    EXPECT_TRUE(low_rates_.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(Fps, PipelineFrameRateTest, ::testing::Values(10, 15, 30));
+
+TEST_F(PipelineTest, LowFrameRateIsReportedUntilItRecovers)
+{
+    start("clean");
+    frame_ms_ = 250;
+    feed(false, 40);
+    ASSERT_EQ(low_rates_.size(), 1U);
+    EXPECT_NEAR(low_rates_.front(), 4.0, 0.5);
+    frame_ms_ = 50;
+    feed(false, 130);
+    ASSERT_EQ(low_rates_.size(), 2U);
+    EXPECT_EQ(low_rates_.back(), 0.0);
+}
+
+TEST_F(PipelineTest, LongLieRaisesItsOwnAlertType)
+{
+    start("lying");
+    frame_ms_ = 100;
+    EXPECT_TRUE(feed(true, 100).empty());
+    EXPECT_FALSE(feed(true, 30).empty());
+    EXPECT_EQ(last_type_, AlertType::PersonOnGround);
+}
+
+TEST_F(PipelineTest, LyingInARestZoneRaisesNoAlert)
+{
+    pipeline_.setZones({square("Room", 0.0F, 1.0F), square("Bed", 0.2F, 0.8F, ZoneType::Rest)});
+    start("lying");
+    frame_ms_ = 100;
+    EXPECT_TRUE(feed(true, 200).empty());
+}
+
+TEST_F(PipelineTest, FallsAlertInARestZoneButNotInAnIgnoredOne)
+{
+    pipeline_.setZones({square("Bed", 0.2F, 0.8F, ZoneType::Rest)});
+    start("clean");
+    EXPECT_GT(feed(true, 40)["Bed"], 0);
+    pipeline_.setZones({square("Bed", 0.2F, 0.8F, ZoneType::Ignore)});
+    EXPECT_TRUE(feed(true, 40).empty());
 }
 
 TEST(PipelineModels, MissingModelsAreNamed)

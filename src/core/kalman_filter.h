@@ -27,8 +27,14 @@ class KalmanFilter
     /** Create a track distribution from an unassociated (x, y, a, h) measurement. */
     void initiate(Measurement const& measurement, cv::Mat& mean, cv::Mat& covariance) const;
 
-    /** Constant-velocity prediction step (updates mean/covariance in place). */
-    void predict(cv::Mat& mean, cv::Mat& covariance) const;
+    /**
+     * Constant-velocity prediction step (updates mean/covariance in place).
+     * `steps` is the elapsed time in units of `kStepMs`; 1 matches the reference.
+     */
+    void predict(cv::Mat& mean, cv::Mat& covariance, double steps = 1.0) const;
+
+    /** Time unit of the velocities: one frame at 25 FPS. */
+    static constexpr double kStepMs{40.0};
 
     /** Project a state distribution into measurement space. */
     void project(cv::Mat const& mean,
@@ -40,7 +46,6 @@ class KalmanFilter
     void update(cv::Mat& mean, cv::Mat& covariance, Measurement const& measurement) const;
 
  private:
-    cv::Mat motion_mat_;  // 8x8
     cv::Mat update_mat_;  // 4x8
 
     double std_weight_position_{1.0 / 20.0};

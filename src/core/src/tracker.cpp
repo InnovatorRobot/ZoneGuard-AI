@@ -154,20 +154,21 @@ Track::Track(cv::Mat mean,
              cv::Mat covariance,
              std::int32_t trackId,
              std::int32_t nInit,
-             std::int32_t maxAge,
-             std::int32_t bufferSize) :
+             double maxAgeMs,
+             double historyMs) :
     mean_{std::move(mean)},
     covariance_{std::move(covariance)},
     track_id_{trackId},
     n_init_{nInit},
-    max_age_{maxAge},
-    buffer_size_{static_cast<std::size_t>(std::max(1, bufferSize))}
+    max_age_ms_{maxAgeMs},
+    history_ms_{historyMs}
 {}
 
-void Track::predict(KalmanFilter const& kf)
+void Track::predict(KalmanFilter const& kf, double elapsedMs)
 {
-    kf.predict(mean_, covariance_);
-    ++age_;
+    kf.predict(mean_, covariance_, elapsedMs / KalmanFilter::kStepMs);
+    clock_ms_ += elapsedMs;
+    time_since_update_ms_ += elapsedMs;
     ++time_since_update_;
 }
 
@@ -175,14 +176,16 @@ void Track::update(KalmanFilter const& kf, TrackInput const& detection)
 {
     kf.update(mean_, covariance_, toXyah(detection.x1, detection.y1, detection.x2, detection.y2));
 
-    keypoints_list_.push_back(detection.keypoints);
-    while (keypoints_list_.size() > buffer_size_)
+    history_.push_back({clock_ms_, detection.keypoints});
+    // Keep one pose at or before the start of the history to interpolate from.
+    while (history_.size() > 2U && history_[1].timeMs <= clock_ms_ - history_ms_)
     {
-        keypoints_list_.pop_front();
+        history_.pop_front();
     }
 
     ++hits_;
-    time_since_update_ = 0;
+    time_since_update_    = 0;
+    time_since_update_ms_ = 0.0;
     if (state_ == TrackState::Tentative && hits_ >= n_init_)
     {
         state_ = TrackState::Confirmed;
@@ -191,10 +194,53 @@ void Track::update(KalmanFilter const& kf, TrackInput const& detection)
 
 void Track::markMissed()
 {
-    if (state_ == TrackState::Tentative || time_since_update_ > max_age_)
+    if (state_ == TrackState::Tentative || time_since_update_ms_ > max_age_ms_)
     {
         state_ = TrackState::Deleted;
     }
+}
+
+std::deque<Pose> Track::poseWindow(std::int32_t count, double intervalMs) const
+{
+    constexpr double kToleranceMs{0.5};
+    if (count <= 0 || history_.empty() ||
+        history_.front().timeMs >
+            history_.back().timeMs - (count - 1) * intervalMs + kToleranceMs)
+    {
+        return {};
+    }
+
+    std::deque<Pose> window{};
+    std::size_t index{0};
+    for (std::int32_t i{0}; i < count; ++i)
+    {
+        double const timeMs{history_.back().timeMs - (count - 1 - i) * intervalMs};
+        while (index + 1U < history_.size() && history_[index + 1U].timeMs <= timeMs)
+        {
+            ++index;
+        }
+
+        TimedPose const& before{history_[index]};
+        Pose pose{before.pose};
+        if (index + 1U < history_.size() && timeMs > before.timeMs)
+        {
+            TimedPose const& after{history_[index + 1U]};
+            auto const weight{
+                static_cast<float>((timeMs - before.timeMs) / (after.timeMs - before.timeMs))};
+            std::size_t const joints{
+                std::min(pose.keypoints.size(), after.pose.keypoints.size())};
+            for (std::size_t joint{0}; joint < joints; ++joint)
+            {
+                PoseKeypoint& point{pose.keypoints[joint]};
+                PoseKeypoint const& next{after.pose.keypoints[joint]};
+                point.x += (next.x - point.x) * weight;
+                point.y += (next.y - point.y) * weight;
+                point.score += (next.score - point.score) * weight;
+            }
+        }
+        window.push_back(std::move(pose));
+    }
+    return window;
 }
 
 cv::Vec4f Track::toTlbr() const
@@ -220,20 +266,20 @@ cv::Point2f Track::center() const
 // Tracker
 // ---------------------------------------------------------------------------
 Tracker::Tracker(float maxIouDistance,
-                 std::int32_t maxAge,
+                 double maxAgeMs,
                  std::int32_t nInit,
-                 std::int32_t bufferSize) :
+                 double historyMs) :
     max_iou_distance_{maxIouDistance},
-    max_age_{maxAge},
+    max_age_ms_{maxAgeMs},
     n_init_{nInit},
-    buffer_size_{bufferSize}
+    history_ms_{historyMs}
 {}
 
-void Tracker::predict()
+void Tracker::predict(double elapsedMs)
 {
     for (Track& track : tracks_)
     {
-        track.predict(kf_);
+        track.predict(kf_, elapsedMs);
     }
 }
 
@@ -343,7 +389,6 @@ LocalMatch minCostMatching(float maxDistance,
 // Matching cascade prioritising recently-seen tracks
 // (Track/linear_assignment.matching_cascade).
 LocalMatch matchingCascade(float maxDistance,
-                           std::int32_t cascadeDepth,
                            std::vector<Track> const& tracks,
                            std::vector<TrackInput> const& detections,
                            std::vector<std::int32_t> const& trackIndices)
@@ -353,6 +398,15 @@ LocalMatch matchingCascade(float maxDistance,
     for (std::size_t i{0}; i < detections.size(); ++i)
     {
         unmatchedDetections[i] = static_cast<std::int32_t>(i);
+    }
+
+    // How many frames a track can miss depends on the frame rate, because its
+    // maximum age is a time.
+    std::int32_t cascadeDepth{0};
+    for (std::int32_t const trackIndex : trackIndices)
+    {
+        cascadeDepth = std::max(cascadeDepth,
+                                tracks[static_cast<std::size_t>(trackIndex)].timeSinceUpdate());
     }
 
     for (std::int32_t level{0}; level < cascadeDepth; ++level)
@@ -421,7 +475,7 @@ Tracker::MatchResult Tracker::match(std::vector<TrackInput> const& detections) c
     }
 
     LocalMatch matchA{
-        matchingCascade(max_iou_distance_, max_age_, tracks_, detections, confirmedTracks)};
+        matchingCascade(max_iou_distance_, tracks_, detections, confirmedTracks)};
 
     // Tracks that just went unmatched (age 1) get another chance alongside the
     // unconfirmed tracks; older unmatched tracks are kept as unmatched.
@@ -478,8 +532,8 @@ void Tracker::initiateTrack(TrackInput const& detection)
                          std::move(covariance),
                          next_id_,
                          n_init_,
-                         max_age_,
-                         buffer_size_);
+                         max_age_ms_,
+                         history_ms_);
     ++next_id_;
 }
 

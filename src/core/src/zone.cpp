@@ -1,5 +1,6 @@
 #include "core/zone.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -57,20 +58,28 @@ std::vector<std::size_t> ZoneMonitor::zonesAt(cv::Point2f pixelPoint, cv::Size f
     return matches;
 }
 
-std::vector<std::string> ZoneMonitor::monitoredAreasAt(cv::Point2f pixelPoint,
-                                                       cv::Size frameSize) const
+ZoneMonitor::Coverage ZoneMonitor::coverageAt(cv::Point2f pixelPoint, cv::Size frameSize) const
 {
-    if (zones_.empty())
-    {
-        return {kFullFrameName};
-    }
-
-    std::vector<std::string> names{};
+    Coverage coverage{};
     for (std::size_t const index : zonesAt(pixelPoint, frameSize))
     {
-        names.push_back(zones_[index].name);
+        Zone const& zone{zones_[index]};
+        if (zone.type == ZoneType::Ignore)
+        {
+            return {{}, true};
+        }
+        coverage.lyingIsNormal = coverage.lyingIsNormal || zone.type == ZoneType::Rest;
+        coverage.areas.push_back(zone.name);
     }
-    return names;
+
+    bool const hasMonitorZone{std::any_of(zones_.begin(), zones_.end(), [](Zone const& zone) {
+        return zone.type == ZoneType::Monitor;
+    })};
+    if (coverage.areas.empty() && !hasMonitorZone)
+    {
+        coverage.areas.emplace_back(kFullFrameName);
+    }
+    return coverage;
 }
 
 }  // namespace Core

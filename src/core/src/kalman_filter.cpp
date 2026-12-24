@@ -23,16 +23,7 @@ cv::Mat diagonalFromStd(std::array<double, 8> const& std)
 
 KalmanFilter::KalmanFilter()
 {
-    constexpr int kNdim{4};
-    constexpr double kDt{1.0};
-
-    motion_mat_ = cv::Mat::eye(8, 8, CV_64F);
-    for (int i{0}; i < kNdim; ++i)
-    {
-        motion_mat_.at<double>(i, kNdim + i) = kDt;
-    }
-
-    update_mat_ = cv::Mat::eye(kNdim, 8, CV_64F);
+    update_mat_ = cv::Mat::eye(4, 8, CV_64F);
 }
 
 void KalmanFilter::initiate(Measurement const& measurement,
@@ -57,8 +48,14 @@ void KalmanFilter::initiate(Measurement const& measurement,
     covariance = diagonalFromStd(std);
 }
 
-void KalmanFilter::predict(cv::Mat& mean, cv::Mat& covariance) const
+void KalmanFilter::predict(cv::Mat& mean, cv::Mat& covariance, double steps) const
 {
+    cv::Mat motion{cv::Mat::eye(8, 8, CV_64F)};
+    for (int i{0}; i < 4; ++i)
+    {
+        motion.at<double>(i, 4 + i) = steps;
+    }
+
     double const height{mean.at<double>(3, 0)};
     std::array<double, 8> const std{std_weight_position_ * height,
                                     std_weight_position_ * height,
@@ -68,10 +65,10 @@ void KalmanFilter::predict(cv::Mat& mean, cv::Mat& covariance) const
                                     std_weight_velocity_ * height,
                                     1e-5,
                                     std_weight_velocity_ * height};
-    cv::Mat const motionCovariance{diagonalFromStd(std)};
+    cv::Mat const motionCovariance{diagonalFromStd(std) * steps};
 
-    mean       = motion_mat_ * mean;
-    covariance = motion_mat_ * covariance * motion_mat_.t() + motionCovariance;
+    mean       = motion * mean;
+    covariance = motion * covariance * motion.t() + motionCovariance;
 }
 
 void KalmanFilter::project(cv::Mat const& mean,

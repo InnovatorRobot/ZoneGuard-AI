@@ -1,8 +1,11 @@
 #include "ui/main_window.h"
 
+#include "ui/video_widget.h"
 #include "vision/frame_source.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -10,6 +13,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTemporaryDir>
+#include <QTest>
 #include <gtest/gtest.h>
 
 namespace
@@ -56,7 +60,9 @@ TEST(MainWindow, CanStartWithAllModels)
     EXPECT_FALSE(window.findChild<QLabel*>("problemBanner")->isVisible());
     EXPECT_TRUE(button(window, "Start")->isEnabled());
     EXPECT_TRUE(window.findChild<QLabel*>("zoneHint")->text().contains("full frame"));
-    EXPECT_EQ(window.findChild<QSpinBox*>("confirmFrames")->value(), 5);
+    EXPECT_DOUBLE_EQ(window.findChild<QDoubleSpinBox*>("confirmTime")->value(), 0.2);
+    EXPECT_EQ(window.findChild<QSpinBox*>("lyingTime")->value(), 10);
+    EXPECT_FALSE(window.findChild<QComboBox*>("zoneType")->isEnabled());  // none selected
 }
 
 TEST(MainWindow, LostCameraIsShownAndAlerted)
@@ -112,6 +118,36 @@ TEST(MainWindow, LostCameraIsShownAndAlerted)
 
     button(window, "Send test alert")->click();
     EXPECT_EQ(alertCount(), 2);
+}
+
+TEST(MainWindow, ANewZoneCanBecomeARestArea)
+{
+    using ZoneGuardAI::UI::VideoWidget;
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{};
+    window.show();
+    auto* const video{window.findChild<VideoWidget*>()};
+    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
+
+    button(window, "Draw")->click();
+    for (QPoint const& point : {QPoint(50, 50), QPoint(150, 50), QPoint(100, 150)})
+    {
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, point);
+    }
+    button(window, "Finish")->click();
+
+    auto* const type{window.findChild<QComboBox*>("zoneType")};
+    auto* const hint{window.findChild<QLabel*>("zoneHint")};
+    ASSERT_TRUE(type->isEnabled());  // the new zone is selected
+    EXPECT_EQ(type->currentIndex(), 0);
+    EXPECT_FALSE(hint->text().contains("full frame"));
+
+    type->setCurrentIndex(1);
+    EXPECT_EQ(type->currentIndex(), 1);
+    EXPECT_TRUE(hint->text().contains("full frame"));
+    button(window, "Delete")->click();
+    EXPECT_FALSE(type->isEnabled());
 }
 }  // namespace
 

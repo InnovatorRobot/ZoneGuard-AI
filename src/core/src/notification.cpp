@@ -9,6 +9,11 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
+char const* describe(AlertType type)
+{
+    return type == AlertType::Fall ? "Fall detected" : "Person on the ground";
+}
+
 NotificationClient::NotificationClient(Clock clock) : clock_{std::move(clock)}
 {
     sinks_.push_back(consoleSink());
@@ -56,7 +61,9 @@ bool NotificationClient::notify(Alert const& alert)
             it = (now - it->second >= cooldown_ms_) ? last_dispatch_ms_.erase(it) : std::next(it);
         }
 
-        std::string const key{std::to_string(alert.trackId) + '|' + alert.zoneName};
+        std::string const key{std::to_string(alert.trackId) + '|' +
+                              std::to_string(static_cast<int>(alert.type)) + '|' +
+                              alert.zoneName};
         if (!last_dispatch_ms_.emplace(key, now).second)
         {
             return false;
@@ -74,7 +81,8 @@ bool NotificationClient::notify(Alert const& alert)
 NotificationClient::Sink NotificationClient::consoleSink()
 {
     return [](Alert const& alert) {
-        std::cerr << "[ALERT] track " << alert.trackId << " in zone '" << alert.zoneName
+        std::cerr << "[ALERT] " << describe(alert.type) << ": track " << alert.trackId
+                  << " in zone '" << alert.zoneName
                   << "': " << alert.action << " (" << alert.confidence * 100.0F << "%) @ "
                   << alert.timestampMs << "ms" << std::endl;
     };

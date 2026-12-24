@@ -76,8 +76,12 @@ class FrameSource : public QObject
     bool isSeekableFile() const { return throttle_to_fps_; }
 
  signals:
-    /** Emitted for every successfully decoded frame (deep-copied BGR). */
-    void frameReady(cv::Mat const& frame);
+    /**
+     * Emitted for every successfully decoded frame (deep-copied BGR).
+     * `timestampMs` only increases: the position in a video file, or the capture
+     * time of a camera or stream.
+     */
+    void frameReady(cv::Mat const& frame, qint64 timestampMs);
 
     /** Measured throughput of the capture loop, in frames per second. */
     void fpsUpdated(double fps);

@@ -22,6 +22,8 @@ class Pipeline;
 }  // namespace ZoneGuardAI
 
 class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
 class QLineEdit;
 class QPushButton;
 class QLabel;
@@ -77,6 +79,9 @@ class MainWindow : public QMainWindow
     void setEditingZones(bool editing);
     void refreshZoneList();
     void updateZoneHint();
+    void updateZoneTypeCombo();
+    void onZoneTypeChanged(int index);
+    void onLowFrameRate(double fps);
     void onHealth(QString const& problem);
     void updateBanner();
     void updateNotifierHint();
@@ -93,6 +98,7 @@ class MainWindow : public QMainWindow
 
     // Zone editor + alerts panel + settings (Part 9).
     QListWidget* zone_list_{nullptr};
+    QComboBox* zone_type_combo_{nullptr};
     QLabel* zone_hint_label_{nullptr};
     // Permanent red warning shown whenever falls cannot be detected.
     QLabel* problem_banner_{nullptr};
@@ -108,7 +114,8 @@ class MainWindow : public QMainWindow
     QListWidget* alerts_list_{nullptr};
     QPushButton* clear_alerts_button_{nullptr};
     QSpinBox* cooldown_spin_{nullptr};
-    QSpinBox* confirm_frames_spin_{nullptr};
+    QDoubleSpinBox* confirm_time_spin_{nullptr};
+    QSpinBox* lying_time_spin_{nullptr};
     QSpinBox* fall_confidence_spin_{nullptr};
     QSpinBox* lying_confidence_spin_{nullptr};
 
@@ -117,6 +124,7 @@ class MainWindow : public QMainWindow
     // Reasons why falls cannot be detected right now; empty when all is well.
     QString model_problem_{};
     QString camera_problem_{};
+    QString speed_problem_{};
     bool running_{false};
     bool editing_zones_{false};
 };

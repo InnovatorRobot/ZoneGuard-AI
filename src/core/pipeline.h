@@ -41,6 +41,7 @@ class Pipeline
     using FrameCallback = std::function<void(cv::Mat const&)>;
     using StatsCallback = std::function<void(std::int32_t, double)>;
     using AlertCallback = std::function<void(Alert const&)>;
+    using FrameRateCallback = std::function<void(double)>;
     using HealthCallback = std::function<void(std::string const&)>;
 
     Pipeline();
@@ -65,8 +66,11 @@ class Pipeline
      */
     void reset();
 
-    /** Submit a BGR frame (deep-copied by the caller). Thread-safe; drops old. */
-    void submit(cv::Mat const& bgrFrame);
+    /**
+     * Submit a BGR frame (deep-copied by the caller). Thread-safe; drops old.
+     * `timestampMs` is when it was captured, from any steadily increasing clock.
+     */
+    void submit(cv::Mat const& bgrFrame, std::int64_t timestampMs);
 
     /**
      * Frame buffering policy. When `drop` is true (default) the pipeline keeps
@@ -86,6 +90,15 @@ class Pipeline
      * with a description, and again with an empty string once it recovers.
      */
     void setHealthCallback(HealthCallback callback);
+
+    /**
+     * Invoked (on the worker thread) with the measured rate when too few frames
+     * per second are analysed for reliable detection, and with 0 once enough are.
+     */
+    void setLowFrameRateCallback(FrameRateCallback callback);
+
+    /** Below this many analysed frames per second falls may be missed. */
+    static constexpr double kMinFrameRate{8.0};
 
     /**
      * Replace the monitoring zones. Thread-safe; safe to call while running.
@@ -110,7 +123,14 @@ class Pipeline
 
  private:
     void run();
-    cv::Mat process(cv::Mat const& bgr, std::int32_t& numDetections, double& inferenceMs);
+    /** Time since the previous frame, limited to a plausible step. */
+    double elapsedSince(std::int64_t timestampMs);
+    void updateFrameRate(std::int64_t timestampMs);
+    void reportFrameRate(double fps);
+    cv::Mat process(cv::Mat const& bgr,
+                    double elapsedMs,
+                    std::int32_t& numDetections,
+                    double& inferenceMs);
     void updateHealth(std::string const& failedStage,
                       std::vector<std::string> const& succeededStages);
 
@@ -118,7 +138,11 @@ class Pipeline
     bool detector_loaded_{false};
     PoseEstimator pose_estimator_;
     bool pose_loaded_{false};
-    static Tracker makeTracker() { return Tracker{0.7F, 30, 3, 30}; }
+    // Tracks last 1.2 s without a measurement: 30 frames at the training rate.
+    static Tracker makeTracker()
+    {
+        return Tracker{0.7F, 1200.0, 3, 30 * ActionRecognizer::kPoseIntervalMs};
+    }
     Tracker tracker_{makeTracker()};
     ActionRecognizer action_recognizer_;
     bool action_loaded_{false};
@@ -128,6 +152,14 @@ class Pipeline
     std::int32_t failed_frames_{0};
     std::string failing_stage_{};
     bool unhealthy_{false};
+
+    // Worker-thread only: time of the previous frame and the measured rate.
+    bool has_last_frame_{false};
+    std::int64_t last_frame_ms_{0};
+    std::int64_t rate_start_ms_{0};
+    std::int32_t rate_frames_{0};
+    std::int32_t slow_periods_{0};
+    bool low_frame_rate_{false};
 
     mutable std::mutex zones_mutex_;
     ZoneMonitor zone_monitor_;
@@ -145,6 +177,7 @@ class Pipeline
     std::condition_variable consumed_cv_;
     std::atomic<bool> drop_old_frames_{true};
     cv::Mat pending_;
+    std::int64_t pending_timestamp_ms_{0};
     bool has_pending_{false};
     bool reset_requested_{false};
 
@@ -152,6 +185,7 @@ class Pipeline
     StatsCallback stats_callback_;
     AlertCallback alert_callback_;
     HealthCallback health_callback_;
+    FrameRateCallback low_frame_rate_callback_;
 };
 
 }  // namespace Core

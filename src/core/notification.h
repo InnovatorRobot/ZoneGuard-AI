@@ -12,14 +12,24 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
+enum class AlertType
+{
+    Fall,
+    PersonOnGround  // lying for a long time outside a rest zone, no fall seen
+};
+
+/** Short English description, e.g. "Fall detected". */
+char const* describe(AlertType type);
+
 /**
- * A single alert event raised when a fall is detected inside a monitoring zone.
+ * A single alert event raised for a person inside a monitoring zone.
  *
  * `timestampMs` is wall-clock Unix time in milliseconds so downstream sinks
  * (logs, UI panel, webhooks) can present a consistent time.
  */
 struct Alert
 {
+    AlertType type{AlertType::Fall};
     std::int32_t trackId{-1};
     std::string zoneName{};
     std::string action{};
@@ -33,8 +43,8 @@ struct Alert
  *
  * The client is Qt-free and thread-safe: the pipeline calls `notify` from its
  * worker thread, and sinks (a console logger by default, plus any UI/webhook
- * handlers) receive de-duplicated events. Alerts for the same track and zone
- * within the cooldown window are suppressed.
+ * handlers) receive de-duplicated events. Alerts of the same type for the same
+ * track and zone within the cooldown window are suppressed.
  */
 class NotificationClient
 {

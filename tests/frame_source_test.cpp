@@ -3,6 +3,9 @@
 #include <atomic>
 #include <chrono>
 #include <thread>
+#include <vector>
+
+#include <QTemporaryDir>
 
 #include <gtest/gtest.h>
 
@@ -155,5 +158,34 @@ TEST_F(FrameSourceTest, VideoFileEndsInsteadOfReconnecting)
     source_.stop();
     EXPECT_EQ(opened_, 1);
     EXPECT_EQ(lost_, 0);
+}
+
+TEST_F(FrameSourceTest, VideoFileFramesCarryTheirPositionInTheVideo)
+{
+    QTemporaryDir directory{};
+    QString const path{directory.filePath("clip.avi")};
+    {
+        cv::VideoWriter writer{path.toStdString(),
+                               cv::VideoWriter::fourcc('M', 'J', 'P', 'G'),
+                               20.0,
+                               cv::Size(64, 64)};
+        ASSERT_TRUE(writer.isOpened());
+        for (int i{0}; i < 5; ++i)
+        {
+            writer.write(cv::Mat::zeros(64, 64, CV_8UC3));
+        }
+    }
+
+    std::vector<qint64> timestamps{};  // read only after stop() joined the thread
+    QObject::connect(
+        &source_,
+        &FrameSource::frameReady,
+        &source_,
+        [&](cv::Mat const&, qint64 timestampMs) { timestamps.push_back(timestampMs); },
+        Qt::DirectConnection);
+    ASSERT_TRUE(source_.start(path));
+    EXPECT_TRUE(eventually([this] { return ended_ == 1; }));
+    source_.stop();
+    EXPECT_EQ(timestamps, (std::vector<qint64>{0, 50, 100, 150, 200}));
 }
 }  // namespace

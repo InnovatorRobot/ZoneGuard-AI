@@ -32,6 +32,16 @@ TEST(NotificationClient, CooldownIsPerTrackAndZone)
     EXPECT_TRUE(client.notify(alert(1, "A")));
 }
 
+TEST(NotificationClient, CooldownIsSeparateForEachAlertType)
+{
+    NotificationClient client{[] { return std::int64_t{0}; }};
+    Alert onGround{alert(1, "A")};
+    onGround.type = ZoneGuardAI::Core::AlertType::PersonOnGround;
+    EXPECT_TRUE(client.notify(onGround));
+    EXPECT_TRUE(client.notify(alert(1, "A")));
+    EXPECT_FALSE(client.notify(onGround));
+}
+
 TEST(NotificationClient, ChangingTheSystemClockDoesNotBlockAlerts)
 {
     std::int64_t now{0};

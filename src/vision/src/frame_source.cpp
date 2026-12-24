@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -195,6 +196,9 @@ void FrameSource::run()
     QElapsedTimer timer{};
     timer.start();
     std::int32_t num_frames{0};
+    std::int64_t frame_index{0};
+    QElapsedTimer capture_clock{};
+    capture_clock.start();
 
     // Target wall-clock interval between frames for paced file playback.
     double const frame_interval_ms{throttle_to_fps_ ? (1000.0 / fps_) : 0.0};
@@ -239,6 +243,12 @@ void FrameSource::run()
             num_frames = 0;
         }
 
+        // A file plays at its own rate, however fast it is decoded.
+        std::int64_t const timestamp_ms{
+            throttle_to_fps_ ? std::llround(static_cast<double>(frame_index) * frame_interval_ms)
+                             : capture_clock.elapsed()};
+        ++frame_index;
+
         // Pace file playback to the source FPS so a video does not run at
         // decode speed. Sleep the remainder of this frame's time budget.
         if (throttle_to_fps_)
@@ -254,7 +264,7 @@ void FrameSource::run()
 
         // Deep-copy: cv::VideoCapture reuses its internal buffer, so a clone
         // keeps the emitted frame valid for the consumer.
-        emit frameReady(frame.clone());
+        emit frameReady(frame.clone(), timestamp_ms);
 
         // Report measured FPS roughly once per second.
         ++num_frames;
