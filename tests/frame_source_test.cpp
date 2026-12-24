@@ -1,10 +1,12 @@
 #include "vision/frame_source.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>
 #include <vector>
 
+#include <QCoreApplication>
 #include <QTemporaryDir>
 
 #include <gtest/gtest.h>
@@ -73,8 +75,10 @@ class FrameSourceTest : public ::testing::Test
         {
             if (condition())
             {
+                QCoreApplication::processEvents();
                 return true;
             }
+            QCoreApplication::processEvents();  // delivers everything but frames
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         return false;
@@ -88,6 +92,7 @@ class FrameSourceTest : public ::testing::Test
     std::atomic<int> reconnected_{0};
     std::atomic<int> ended_{0};
     std::atomic<int> opened_{0};
+    std::atomic<bool> release_{false};  // lets a blocked opener continue
     FrameSource source_{};
 };
 
@@ -98,7 +103,7 @@ TEST_F(FrameSourceTest, LiveSourceReconnectsAfterFailedAttempts)
         bool const works{attempt == 1 || attempt >= 4};
         return std::make_unique<FakeCapture>(works, attempt == 1 ? 3 : kEndless);
     });
-    ASSERT_TRUE(source_.start("rtsp://camera/stream"));
+    source_.start("rtsp://camera/stream");
     EXPECT_TRUE(eventually([this] { return frames_ > 10; }));
     source_.stop();
     EXPECT_EQ(lost_, 1);
@@ -111,7 +116,7 @@ TEST_F(FrameSourceTest, LongOutageIsReportedOnceEvenIfTheSourceOpensWithoutFrame
 {
     source_.setOpener(
         [this](QString const&) { return std::make_unique<FakeCapture>(true, ++opened_ == 1); });
-    ASSERT_TRUE(source_.start("0"));
+    source_.start("0");
     EXPECT_TRUE(eventually([this] { return offline_ == 1; }));
     int const attempts{opened_};
     EXPECT_TRUE(eventually([&] { return opened_ > attempts + 3; }));
@@ -127,7 +132,7 @@ TEST_F(FrameSourceTest, FrozenStreamIsReopened)
         bool const first{++opened_ == 1};
         return std::make_unique<FakeCapture>(true, kEndless, first);
     });
-    ASSERT_TRUE(source_.start("rtsp://camera/stream"));
+    source_.start("rtsp://camera/stream");
     EXPECT_TRUE(eventually([this] { return reconnected_ == 1; }));
     source_.stop();
     EXPECT_EQ(opened_, 2);
@@ -140,7 +145,7 @@ TEST_F(FrameSourceTest, StopInterruptsALongWait)
         bool const first{++opened_ == 1};
         return std::make_unique<FakeCapture>(first, 1);
     });
-    ASSERT_TRUE(source_.start("0"));
+    source_.start("0");
     ASSERT_TRUE(eventually([this] { return opened_ == 2; }));
     auto const before{std::chrono::steady_clock::now()};
     source_.stop();
@@ -153,7 +158,7 @@ TEST_F(FrameSourceTest, VideoFileEndsInsteadOfReconnecting)
         ++opened_;
         return std::make_unique<FakeCapture>(true, 3);
     });
-    ASSERT_TRUE(source_.start("/videos/clip.avi"));
+    source_.start("/videos/clip.avi");
     EXPECT_TRUE(eventually([this] { return ended_ == 1; }));
     source_.stop();
     EXPECT_EQ(opened_, 1);
@@ -183,9 +188,144 @@ TEST_F(FrameSourceTest, VideoFileFramesCarryTheirPositionInTheVideo)
         &source_,
         [&](cv::Mat const&, qint64 timestampMs) { timestamps.push_back(timestampMs); },
         Qt::DirectConnection);
-    ASSERT_TRUE(source_.start(path));
+    source_.start(path);
     EXPECT_TRUE(eventually([this] { return ended_ == 1; }));
     source_.stop();
     EXPECT_EQ(timestamps, (std::vector<qint64>{0, 50, 100, 150, 200}));
+}
+
+using Clock = std::chrono::steady_clock;
+
+TEST_F(FrameSourceTest, AnUnreachableCameraBlocksNeitherStartNorStop)
+{
+    source_.setOpener([this](QString const&) {
+        ++opened_;
+        while (!release_)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return std::make_unique<FakeCapture>(false, 0);
+    });
+    auto const before{Clock::now()};
+    source_.start("rtsp://camera/stream");
+    EXPECT_TRUE(eventually([this] { return opened_ == 1; }));
+    source_.stop();
+    EXPECT_LT(Clock::now() - before, std::chrono::seconds(5));
+    release_ = true;
+}
+
+TEST_F(FrameSourceTest, NothingFromAStoppedSourceReachesTheNextOne)
+{
+    int errors{0};
+    QObject::connect(&source_, &FrameSource::errorOccurred, &source_, [&] { ++errors; });
+    source_.setOpener([this](QString const& name) {
+        if (name == "rtsp://slow/stream")
+        {
+            ++opened_;
+            while (!release_)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return std::make_unique<FakeCapture>(false, 0);  // an error, but too late
+        }
+        return std::make_unique<FakeCapture>(true, kEndless);
+    });
+    source_.start("rtsp://slow/stream");
+    ASSERT_TRUE(eventually([this] { return opened_ == 1; }));
+    source_.start("rtsp://good/stream");
+    EXPECT_TRUE(eventually([this] { return frames_ > 5; }));
+    release_ = true;
+    int const seen{frames_};
+    EXPECT_TRUE(eventually([&] { return frames_ > seen + 50; }));
+    EXPECT_EQ(errors, 0);
+
+    source_.stop();
+    int const stopped{frames_};
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_EQ(frames_, stopped);
+}
+
+// The end of the first video is already waiting in the event queue when the
+// user starts the next one. It must not stop the new video.
+TEST_F(FrameSourceTest, AQueuedEndOfAnOldVideoIsDropped)
+{
+    source_.setOpener([this](QString const&) {
+        return std::make_unique<FakeCapture>(true, ++opened_ == 1 ? 3 : kEndless);
+    });
+    source_.start("/videos/a.avi");
+    while (frames_ < 3)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // no event handling
+    source_.start("/videos/b.avi");
+    EXPECT_TRUE(eventually([this] { return frames_ > 20; }));
+    EXPECT_EQ(ended_, 0);
+}
+
+TEST_F(FrameSourceTest, RestartingACameraWaitsUntilItIsReleased)
+{
+    std::atomic<int> open{0};
+    std::atomic<int> most{0};
+    class Device : public FakeCapture
+    {
+     public:
+        Device(std::atomic<int>& openCount, std::atomic<int>& mostCount) :
+            FakeCapture{true, kEndless}, open_{openCount}
+        {
+            mostCount = std::max<int>(mostCount, ++open_);
+        }
+        ~Device() override
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));  // slow to close
+            --open_;
+        }
+
+     private:
+        std::atomic<int>& open_;
+    };
+    {
+        FrameSource camera{};
+        camera.setOpener([&](QString const&) { return std::make_unique<Device>(open, most); });
+        std::atomic<int> frames{0};
+        QObject::connect(
+            &camera, &FrameSource::frameReady, &camera, [&] { ++frames; }, Qt::DirectConnection);
+        for (int i{0}; i < 5; ++i)
+        {
+            int const before{frames};
+            camera.start("0");
+            EXPECT_TRUE(eventually([&] { return frames > before; }));
+        }
+    }
+    EXPECT_EQ(most, 1);
+    EXPECT_EQ(open, 0);
+}
+
+TEST_F(FrameSourceTest, ErrorsDoNotShowThePassword)
+{
+    QString message{};
+    QObject::connect(&source_, &FrameSource::errorOccurred, &source_, [&](QString const& text) {
+        message = text;
+    });
+    source_.setOpener([](QString const&) { return std::make_unique<FakeCapture>(false, 0); });
+    source_.start("rtsp://admin:geheim@cam/live");
+    EXPECT_TRUE(eventually([&] { return !message.isEmpty(); }));
+    EXPECT_TRUE(message.contains("cam/live"));
+    EXPECT_FALSE(message.contains("geheim"));
+}
+
+// Uses the real backends: they must not print the address to the console.
+TEST_F(FrameSourceTest, TheConsoleDoesNotShowThePassword)
+{
+    int errors{0};
+    QObject::connect(&source_, &FrameSource::errorOccurred, &source_, [&] { ++errors; });
+    ::testing::internal::CaptureStderr();
+    ::testing::internal::CaptureStdout();
+    source_.start("http://admin:geheim@127.0.0.1:1/x.mjpg?token=geheim");
+    bool const failed{eventually([&] { return errors == 1; })};
+    std::string const printed{::testing::internal::GetCapturedStdout() +
+                              ::testing::internal::GetCapturedStderr()};
+    EXPECT_TRUE(failed);
+    EXPECT_EQ(printed.find("geheim"), std::string::npos) << printed;
 }
 }  // namespace

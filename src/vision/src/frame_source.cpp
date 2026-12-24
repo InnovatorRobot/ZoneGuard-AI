@@ -1,5 +1,7 @@
 #include "vision/frame_source.h"
 
+#include "vision/source_address.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -60,22 +62,40 @@ std::unique_ptr<cv::VideoCapture> FrameSource::openCapture(QString const& source
 
     std::string const path{source.toStdString()};
     auto capture{std::make_unique<cv::VideoCapture>()};
-#if CV_VERSION_MAJOR > 4 || (CV_VERSION_MAJOR == 4 && CV_VERSION_MINOR >= 6)
-    // Without timeouts a dead stream can block for 30 s or more.
-    auto const backends{cv::videoio_registry::getStreamBackends()};
-    if (looksLive(source) &&
-        std::find(backends.begin(), backends.end(), cv::CAP_FFMPEG) != backends.end())
+    if (!looksLive(source) || !source.contains(QStringLiteral("://")))
     {
-        capture->open(path,
-                      cv::CAP_FFMPEG,
-                      {cv::CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv::CAP_PROP_READ_TIMEOUT_MSEC, 5000});
+        capture->open(path);
+        return capture;
+    }
+
+    // Try only the network backends: others cannot help, and they print the
+    // whole address, including the password, to the console.
+    auto const backends{cv::videoio_registry::getStreamBackends()};
+    for (cv::VideoCaptureAPIs const backend : {cv::CAP_FFMPEG, cv::CAP_GSTREAMER})
+    {
+        if (std::find(backends.begin(), backends.end(), backend) == backends.end())
+        {
+            continue;
+        }
+#if CV_VERSION_MAJOR > 4 || (CV_VERSION_MAJOR == 4 && CV_VERSION_MINOR >= 6)
+        if (backend == cv::CAP_FFMPEG)
+        {
+            // Without timeouts a dead stream can block for 30 s or more.
+            capture->open(
+                path,
+                backend,
+                {cv::CAP_PROP_OPEN_TIMEOUT_MSEC, 5000, cv::CAP_PROP_READ_TIMEOUT_MSEC, 5000});
+        }
+        else
+#endif
+        {
+            capture->open(path, backend);
+        }
         if (capture->isOpened())
         {
-            return capture;
+            break;
         }
     }
-#endif
-    capture->open(path);
     return capture;
 }
 
@@ -85,69 +105,157 @@ FrameSource::FrameSource(QObject* parent) : QObject(parent), opener_{&FrameSourc
 FrameSource::~FrameSource()
 {
     stop();
+    joinThreads(false);
 }
 
-bool FrameSource::start(QString const& source)
+void FrameSource::start(QString const& source)
 {
     stop();
 
-    source_ = source;
-    cap_    = opener_(source);
-    if (!cap_ || !cap_->isOpened())
+    auto session{std::make_shared<Session>()};
+    session->source = source;
+    session->opener = opener_;
+    session->policy = policy_;
+    for (auto const& [earlier, thread] : threads_)
     {
-        cap_.reset();
-        emit errorOccurred(QStringLiteral("Cannot open source: %1").arg(source));
-        return false;
+        if (earlier->source == source)
+        {
+            session->previous.push_back(earlier);
+        }
     }
 
-    fps_        = cap_->get(cv::CAP_PROP_FPS);
-    frame_size_ = cv::Size(static_cast<std::int32_t>(cap_->get(cv::CAP_PROP_FRAME_WIDTH)),
-                           static_cast<std::int32_t>(cap_->get(cv::CAP_PROP_FRAME_HEIGHT)));
-
-    // Seekable video files report a positive frame count; pace those to the
-    // source FPS. Cameras and live streams are left unthrottled.
-    double const frame_count{cap_->get(cv::CAP_PROP_FRAME_COUNT)};
-    throttle_to_fps_ = !isCameraIndex(source) && (frame_count > 0.0) && (fps_ > 0.0);
-    live_            = looksLive(source) && !throttle_to_fps_;
-
-    running_.store(true);
-    worker_ = std::thread(&FrameSource::run, this);
-    return true;
+    session_ = session;
+    threads_.emplace_back(session, std::thread([this, session] { run(session); }));
 }
 
 void FrameSource::stop()
 {
+    if (session_)
     {
-        std::lock_guard<std::mutex> lock{wait_mutex_};
-        running_.store(false);
+        {
+            std::scoped_lock const lock{delivery_mutex_, session_->waitMutex};
+            session_->running.store(false);
+        }
+        session_->waitCv.notify_all();
+        session_.reset();
     }
-    wait_cv_.notify_all();
-    if (worker_.joinable())
-    {
-        worker_.join();
-    }
-    cap_.reset();
+    joinThreads(true);
 }
 
-bool FrameSource::waitWhileRunning(std::int64_t milliseconds)
+void FrameSource::joinThreads(bool finishedOnly)
 {
-    std::unique_lock<std::mutex> lock{wait_mutex_};
-    wait_cv_.wait_for(lock, std::chrono::milliseconds(milliseconds), [this] {
-        return !running_.load();
+    for (auto it = threads_.begin(); it != threads_.end();)
+    {
+        if (finishedOnly && !it->first->finished.load())
+        {
+            ++it;
+            continue;
+        }
+        it->second.join();
+        it = threads_.erase(it);
+    }
+}
+
+void FrameSource::post(SessionPtr const& session, std::function<void()> emitSignal)
+{
+    {
+        std::lock_guard<std::mutex> lock{posted_mutex_};
+        posted_.emplace_back(session, std::move(emitSignal));
+    }
+    QMetaObject::invokeMethod(this, "deliverPosted", Qt::QueuedConnection);
+}
+
+void FrameSource::deliverPosted()
+{
+    std::vector<std::pair<SessionPtr, std::function<void()>>> posted{};
+    {
+        std::lock_guard<std::mutex> lock{posted_mutex_};
+        posted.swap(posted_);
+    }
+    for (auto const& [session, emitSignal] : posted)
+    {
+        // Checked each time: a receiver may stop or replace the source.
+        if (session == session_)
+        {
+            emitSignal();
+        }
+    }
+}
+
+bool FrameSource::waitWhileRunning(Session& session, std::int64_t milliseconds)
+{
+    std::unique_lock<std::mutex> lock{session.waitMutex};
+    session.waitCv.wait_for(lock, std::chrono::milliseconds(milliseconds), [&session] {
+        return !session.running.load();
     });
-    return running_.load();
+    return session.running.load();
 }
 
-bool FrameSource::reconnect(cv::Mat& frame)
+void FrameSource::run(SessionPtr const& session)
 {
-    emit connectionLost();
+    if (open(session))
+    {
+        capture(session);
+    }
+    session->capture.reset();
+    session->previous.clear();
+    session->finished.store(true);
+}
+
+bool FrameSource::open(SessionPtr const& session)
+{
+    // A camera can only be opened once, so let an earlier session release it.
+    for (SessionPtr const& earlier : session->previous)
+    {
+        while (!earlier->finished.load())
+        {
+            if (!waitWhileRunning(*session, 10))
+            {
+                return false;
+            }
+        }
+    }
+
+    session->capture = session->opener(session->source);
+    if (!session->capture || !session->capture->isOpened())
+    {
+        QString const message{
+            QStringLiteral("Cannot open source: %1").arg(hideSecrets(session->source))};
+        post(session, [this, message] { emit errorOccurred(message); });
+        return false;
+    }
+
+    // Video files report a positive frame count; pace those to the source FPS.
+    // Cameras and live streams are left unthrottled.
+    double const fps{session->capture->get(cv::CAP_PROP_FPS)};
+    double const frame_count{session->capture->get(cv::CAP_PROP_FRAME_COUNT)};
+    bool const is_file{!isCameraIndex(session->source) && frame_count > 0.0 && fps > 0.0};
+    session->frameIntervalMs = is_file ? 1000.0 / fps : 0.0;
+    session->live            = looksLive(session->source) && !is_file;
+
+    {
+        std::lock_guard<std::mutex> lock{delivery_mutex_};
+        if (!session->running.load())
+        {
+            return false;
+        }
+        emit opened(is_file);
+    }
+    post(session, [this] { emit started(); });
+    return true;
+}
+
+bool FrameSource::reconnect(SessionPtr const& session, cv::Mat& frame)
+{
+    ReconnectPolicy const& policy{session->policy};
+    post(session, [this] { emit connectionLost(); });
 
     QElapsedTimer outage{};
     outage.start();
     bool reported{false};
     std::int64_t delay_ms{0};  // the first attempt is immediate
 
-    while (running_.load())
+    while (session->running.load())
     {
         std::int64_t const attempt_at{outage.elapsed() + delay_ms};
         while (outage.elapsed() < attempt_at)
@@ -158,39 +266,41 @@ bool FrameSource::reconnect(cv::Mat& frame)
                 // Wake up in time to report the outage, even during a long wait.
                 wait_ms = std::min<std::int64_t>(
                     wait_ms,
-                    std::max<std::int64_t>(1, policy_.offlineAfterMs - outage.elapsed()));
+                    std::max<std::int64_t>(1, policy.offlineAfterMs - outage.elapsed()));
             }
-            if (wait_ms > 0 && !waitWhileRunning(wait_ms))
+            if (wait_ms > 0 && !waitWhileRunning(*session, wait_ms))
             {
                 return false;
             }
-            if (!reported && outage.elapsed() >= policy_.offlineAfterMs)
+            if (!reported && outage.elapsed() >= policy.offlineAfterMs)
             {
                 reported = true;
-                emit offline();
+                post(session, [this] { emit offline(); });
             }
         }
 
-        cap_.reset();  // release a camera before opening it again
-        cap_ = opener_(source_);
+        session->capture.reset();  // release a camera before opening it again
+        session->capture = session->opener(session->source);
         // Only a decoded frame proves that the source works again.
-        if (cap_ && cap_->isOpened() && cap_->read(frame) && !frame.empty())
+        if (session->capture && session->capture->isOpened() && session->capture->read(frame) &&
+            !frame.empty())
         {
-            emit reconnected(outage.elapsed());
+            std::int64_t const outage_ms{outage.elapsed()};
+            post(session, [this, outage_ms] { emit reconnected(outage_ms); });
             return true;
         }
-        if (!reported && outage.elapsed() >= policy_.offlineAfterMs)
+        if (!reported && outage.elapsed() >= policy.offlineAfterMs)
         {
             reported = true;
-            emit offline();
+            post(session, [this] { emit offline(); });
         }
-        delay_ms = (delay_ms == 0) ? policy_.firstDelayMs
-                                   : std::min(delay_ms * 2, policy_.maxDelayMs);
+        delay_ms = (delay_ms == 0) ? policy.firstDelayMs
+                                   : std::min(delay_ms * 2, policy.maxDelayMs);
     }
     return false;
 }
 
-void FrameSource::run()
+void FrameSource::capture(SessionPtr const& session)
 {
     cv::Mat frame{};
     QElapsedTimer timer{};
@@ -201,7 +311,8 @@ void FrameSource::run()
     capture_clock.start();
 
     // Target wall-clock interval between frames for paced file playback.
-    double const frame_interval_ms{throttle_to_fps_ ? (1000.0 / fps_) : 0.0};
+    double const frame_interval_ms{session->frameIntervalMs};
+    bool const is_file{frame_interval_ms > 0.0};
     QElapsedTimer pace_timer{};
     pace_timer.start();
 
@@ -210,17 +321,17 @@ void FrameSource::run()
     QElapsedTimer unchanged_timer{};
     unchanged_timer.start();
 
-    while (running_.load())
+    while (session->running.load())
     {
-        bool received{cap_ && cap_->read(frame) && !frame.empty()};
-        if (received && live_)
+        bool received{session->capture && session->capture->read(frame) && !frame.empty()};
+        if (received && session->live)
         {
             if (!sameImage(frame, last_change))
             {
                 frame.copyTo(last_change);
                 unchanged_timer.restart();
             }
-            else if (unchanged_timer.elapsed() >= policy_.frozenAfterMs)
+            else if (unchanged_timer.elapsed() >= session->policy.frozenAfterMs)
             {
                 received = false;
             }
@@ -228,13 +339,12 @@ void FrameSource::run()
 
         if (!received)
         {
-            if (!live_)
+            if (!session->live)
             {
-                running_.store(false);
-                emit sourceEnded();
+                post(session, [this] { emit sourceEnded(); });
                 break;
             }
-            if (!reconnect(frame))
+            if (!reconnect(session, frame))
             {
                 break;
             }
@@ -245,13 +355,13 @@ void FrameSource::run()
 
         // A file plays at its own rate, however fast it is decoded.
         std::int64_t const timestamp_ms{
-            throttle_to_fps_ ? std::llround(static_cast<double>(frame_index) * frame_interval_ms)
-                             : capture_clock.elapsed()};
+            is_file ? std::llround(static_cast<double>(frame_index) * frame_interval_ms)
+                    : capture_clock.elapsed()};
         ++frame_index;
 
         // Pace file playback to the source FPS so a video does not run at
         // decode speed. Sleep the remainder of this frame's time budget.
-        if (throttle_to_fps_)
+        if (is_file)
         {
             double const sleep_ms{frame_interval_ms -
                                   static_cast<double>(pace_timer.nsecsElapsed()) / 1.0e6};
@@ -264,15 +374,23 @@ void FrameSource::run()
 
         // Deep-copy: cv::VideoCapture reuses its internal buffer, so a clone
         // keeps the emitted frame valid for the consumer.
-        emit frameReady(frame.clone(), timestamp_ms);
+        {
+            std::lock_guard<std::mutex> lock{delivery_mutex_};
+            if (!session->running.load())
+            {
+                break;
+            }
+            emit frameReady(frame.clone(), timestamp_ms);
+        }
 
         // Report measured FPS roughly once per second.
         ++num_frames;
         std::int64_t const elapsed_ms{timer.elapsed()};
         if (elapsed_ms >= 1000)
         {
-            emit fpsUpdated(static_cast<double>(num_frames) * 1000.0 /
-                            static_cast<double>(elapsed_ms));
+            double const fps{static_cast<double>(num_frames) * 1000.0 /
+                            static_cast<double>(elapsed_ms)};
+            post(session, [this, fps] { emit fpsUpdated(fps); });
             num_frames = 0;
             timer.restart();
         }

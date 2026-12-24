@@ -8,6 +8,7 @@
 #include <QMainWindow>
 
 #include "core/zone.h"
+#include "ui/settings_store.h"
 
 namespace ZoneGuardAI
 {
@@ -30,6 +31,7 @@ class QLabel;
 class QListWidget;
 class QListWidgetItem;
 class QSpinBox;
+class QTimer;
 
 namespace ZoneGuardAI
 {
@@ -50,12 +52,14 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
  public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    /** An empty `settingsPath` selects the app's standard settings file. */
+    explicit MainWindow(QString const& settingsPath = {}, QWidget* parent = nullptr);
     ~MainWindow() override;
 
  private slots:
     void onStartStop();
     void onBrowse();
+    void onSourceStarted();
     void onSourceEnded();
     void onError(QString const& message);
     void onFps(double fps);
@@ -76,10 +80,19 @@ class MainWindow : public QMainWindow
 
  private:
     void setRunningState(bool running);
+    void applySettings(AppSettings const& settings);
+    /** Collect the current state and write it soon; several changes count as one. */
+    void scheduleSave();
+    void saveNow();
+    /** Switch to the zones that belong to a source. */
+    void useZonesOf(QString const& sourceKey);
+    void onZonesChanged();
+    Core::FallSettings fallSettings() const;
     void setEditingZones(bool editing);
     void refreshZoneList();
     void updateZoneHint();
-    void updateZoneTypeCombo();
+    void updateZoneDetails();
+    void onZoneRenamed();
     void onZoneTypeChanged(int index);
     void onLowFrameRate(double fps);
     void onHealth(QString const& problem);
@@ -98,6 +111,7 @@ class MainWindow : public QMainWindow
 
     // Zone editor + alerts panel + settings (Part 9).
     QListWidget* zone_list_{nullptr};
+    QLineEdit* zone_name_edit_{nullptr};
     QComboBox* zone_type_combo_{nullptr};
     QLabel* zone_hint_label_{nullptr};
     // Permanent red warning shown whenever falls cannot be detected.
@@ -119,12 +133,22 @@ class MainWindow : public QMainWindow
     QSpinBox* fall_confidence_spin_{nullptr};
     QSpinBox* lying_confidence_spin_{nullptr};
 
+    SettingsStore store_;
+    AppSettings settings_{};
+    QTimer* save_timer_{nullptr};
+    // The address in use. The input field shows it without its password.
+    QString current_source_{};
+
     std::vector<Core::Zone> zones_{};
+    // Never reused, so a new zone cannot inherit a deleted zone's cooldown.
+    std::int32_t next_zone_id_{1};
     bool models_ready_{false};
     // Reasons why falls cannot be detected right now; empty when all is well.
     QString model_problem_{};
     QString camera_problem_{};
     QString speed_problem_{};
+    QString settings_problem_{};
+    QString save_problem_{};
     bool running_{false};
     bool editing_zones_{false};
 };

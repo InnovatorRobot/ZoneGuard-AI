@@ -2,6 +2,7 @@
 #define ZoneGuardAI_CORE_ZONE_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,8 @@ struct Zone
     std::vector<cv::Point2f> polygon{};  // normalized [0, 1] vertices
     bool enabled{true};
     ZoneType type{ZoneType::Monitor};
+    // Unique among the zones of a source, from 1; 0 stands for the full frame.
+    std::int32_t id{0};
 
     /** Polygon mapped to pixel coordinates for a given frame size. */
     std::vector<cv::Point> toPixelPolygon(cv::Size frameSize) const;
@@ -49,9 +52,15 @@ struct Zone
 class ZoneMonitor
 {
  public:
+    struct Area
+    {
+        std::int32_t zoneId{0};  // 0: the full frame
+        std::string name{};
+    };
+
     struct Coverage
     {
-        std::vector<std::string> areas{};  // areas that raise alerts here
+        std::vector<Area> areas{};  // areas that raise alerts here
         bool lyingIsNormal{false};
     };
 

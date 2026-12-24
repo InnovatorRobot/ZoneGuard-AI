@@ -750,7 +750,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 // horizontal, so its bottom edge is a poor proxy.
                 cv::Point2f const bodyPoint{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F};
                 ZoneMonitor::Coverage const coverage{monitor.coverageAt(bodyPoint, bgr.size())};
-                std::vector<std::string> const& areas{coverage.areas};
+                std::vector<ZoneMonitor::Area> const& areas{coverage.areas};
 
                 // Recognize the action once a full pose window is buffered.
                 // per-track action label (default "pending..").
@@ -819,9 +819,9 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     }
 
                     std::string areaNames{};
-                    for (std::string const& area : areas)
+                    for (ZoneMonitor::Area const& area : areas)
                     {
-                        areaNames += (areaNames.empty() ? "" : ", ") + area;
+                        areaNames += (areaNames.empty() ? "" : ", ") + area.name;
                     }
                     cv::putText(canvas,
                                 cv::format("ALERT: %s", areaNames.c_str()),
@@ -842,9 +842,10 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     alert.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                             std::chrono::system_clock::now().time_since_epoch())
                                             .count();
-                    for (std::string const& area : areas)
+                    for (ZoneMonitor::Area const& area : areas)
                     {
-                        alert.zoneName = area;
+                        alert.zoneId   = area.zoneId;
+                        alert.zoneName = area.name;
                         notifier_.notify(alert);
                     }
                 }

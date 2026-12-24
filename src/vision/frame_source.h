@@ -9,6 +9,7 @@
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <QObject>
 #include <QString>
@@ -51,10 +52,16 @@ class FrameSource : public QObject
     explicit FrameSource(QObject* parent = nullptr);
     ~FrameSource() override;
 
-    /** Open a camera index (as string, e.g. "0") or a file/URL path. */
-    bool start(QString const& source);
+    /**
+     * Open a camera index (as string, e.g. "0") or a file/URL path. Returns at
+     * once: `started` or `errorOccurred` follows. Stops the previous source.
+     */
+    void start(QString const& source);
 
-    /** Stop the worker thread and release the capture device. */
+    /**
+     * Stop without waiting for a slow camera: its thread closes the device in the
+     * background. Nothing from the stopped source is delivered after this.
+     */
     void stop();
 
     /** Replace the reconnect timing. Call before start(). */
@@ -63,19 +70,20 @@ class FrameSource : public QObject
     /** Replace how sources are opened, e.g. in tests. Call before start(). */
     void setOpener(Opener opener) { opener_ = std::move(opener); }
 
-    bool isRunning() const { return running_.load(); }
-
-    double sourceFps() const { return fps_; }
-    cv::Size frameSize() const { return frame_size_; }
-
-    /**
-     * True when the active source is a seekable video file (as opposed to a
-     * live camera or stream). Valid after a successful start(). Callers use
-     * this to choose a no-drop pipeline policy for files.
-     */
-    bool isSeekableFile() const { return throttle_to_fps_; }
-
  signals:
+    /**
+     * The source is open. Emitted on the capture thread before the first frame,
+     * so receivers with a direct connection can prepare. `isFile` is true for a
+     * video file and false for a camera or stream.
+     */
+    void opened(bool isFile);
+
+    // `frameReady` is also emitted on the capture thread. All signals below are
+    // emitted on this object's own thread and never for a stopped source.
+
+    /** The source is open and frames follow. */
+    void started();
+
     /**
      * Emitted for every successfully decoded frame (deep-copied BGR).
      * `timestampMs` only increases: the position in a video file, or the capture
@@ -101,33 +109,60 @@ class FrameSource : public QObject
     /** Emitted on open/read errors with a human-readable message. */
     void errorOccurred(QString const& message);
 
+ private slots:
+    void deliverPosted();
+
  private:
     static std::unique_ptr<cv::VideoCapture> openCapture(QString const& source);
 
-    void run();
+    /** One start(): owned by its capture thread, which may outlive stop(). */
+    struct Session
+    {
+        QString source{};
+        Opener opener{};
+        ReconnectPolicy policy{};
+        // Earlier sessions that may still hold the same camera.
+        std::vector<std::shared_ptr<Session>> previous{};
+
+        std::atomic<bool> running{true};
+        std::atomic<bool> finished{false};
+        std::mutex waitMutex{};
+        std::condition_variable waitCv{};
+
+        // Capture thread only.
+        std::unique_ptr<cv::VideoCapture> capture{};
+        double frameIntervalMs{0.0};  // > 0 for video files: play at natural speed
+        bool live{false};
+    };
+    using SessionPtr = std::shared_ptr<Session>;
+
+    void run(SessionPtr const& session);
+    bool open(SessionPtr const& session);
+    void capture(SessionPtr const& session);
 
     /** Reopens the source; returns its first frame, or false when stopped. */
-    bool reconnect(cv::Mat& frame);
+    bool reconnect(SessionPtr const& session, cv::Mat& frame);
 
-    /** Sleeps, but returns early (false) when stop() is called. */
-    bool waitWhileRunning(std::int64_t milliseconds);
+    /** Sleeps, but returns early (false) when the session is stopped. */
+    static bool waitWhileRunning(Session& session, std::int64_t milliseconds);
+
+    /** Runs `emitSignal` on this object's thread if the session is still current. */
+    void post(SessionPtr const& session, std::function<void()> emitSignal);
+
+    void joinThreads(bool finishedOnly);
 
     Opener opener_;
     ReconnectPolicy policy_{};
-    QString source_{};
-    std::unique_ptr<cv::VideoCapture> cap_;
-    std::mutex wait_mutex_;
-    std::condition_variable wait_cv_;
-    std::thread worker_;
-    std::atomic<bool> running_{false};
 
-    double fps_ = 0.0;
-    cv::Size frame_size_{0, 0};
+    SessionPtr session_{};
+    std::vector<std::pair<SessionPtr, std::thread>> threads_{};
 
-    // True for seekable video files: the capture loop is paced to the source
-    // FPS so playback runs at natural speed instead of as fast as it decodes.
-    bool throttle_to_fps_{false};
-    bool live_{false};
+    // Signals waiting for this object's thread, with the session they belong to.
+    std::mutex posted_mutex_;
+    std::vector<std::pair<SessionPtr, std::function<void()>>> posted_{};
+
+    // Held while a frame is delivered, so stop() cannot return in the middle.
+    std::mutex delivery_mutex_;
 };
 
 }  // namespace Vision

@@ -21,6 +21,7 @@
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QStringList>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <opencv2/opencv.hpp>
@@ -29,6 +30,7 @@
 #include "ui/alert_notifier.h"
 #include "ui/video_widget.h"
 #include "vision/frame_source.h"
+#include "vision/source_address.h"
 
 namespace ZoneGuardAI
 {
@@ -71,9 +73,23 @@ QImage toQImage(cv::Mat const& bgr)
                        QImage::Format_RGB888);
     return image.copy();
 }
+
+/** True when another zone (not `exceptId`) already has the name, in any case. */
+bool isZoneNameTaken(std::vector<Core::Zone> const& zones,
+                     QString const& name,
+                     std::int32_t exceptId = 0)
+{
+    return name.compare(QLatin1String(Core::ZoneMonitor::kFullFrameName), Qt::CaseInsensitive) ==
+               0 ||
+           std::any_of(zones.begin(), zones.end(), [&](Core::Zone const& zone) {
+               return zone.id != exceptId &&
+                      name.compare(QString::fromStdString(zone.name), Qt::CaseInsensitive) == 0;
+           });
+}
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
+MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
+    QMainWindow(parent), store_{settingsPath}
 {
     setWindowTitle(tr("ZoneGuard-AI"));
 
@@ -89,6 +105,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     browse_button_ = std::make_unique<QPushButton>(tr("Browse..."));
     browse_button_->setToolTip(tr("Pick a video file"));
     start_stop_button_ = std::make_unique<QPushButton>(tr("Start"));
+    start_stop_button_->setObjectName(QStringLiteral("startStop"));
 
     controls_layout->addWidget(source_label);
     controls_layout->addWidget(source_edit_.get(), /*stretch=*/1);
@@ -121,6 +138,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     auto* zones_group{new QGroupBox(tr("Zones"), panel)};
     auto* zones_group_layout{new QVBoxLayout(zones_group)};
     zone_list_ = new QListWidget(zones_group);
+    zone_list_->setObjectName(QStringLiteral("zoneList"));
     zone_list_->setToolTip(tr("Toggle the checkbox to enable/disable a zone"));
     auto* zone_buttons{new QHBoxLayout{}};
     draw_zone_button_   = new QPushButton(tr("Draw"), zones_group);
@@ -145,9 +163,15 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         tr("Monitor: falls and long lying raise alerts.\n"
            "Rest area: lying down is normal, falls still raise alerts.\n"
            "Ignore: nothing raises alerts here."));
-    auto* zone_type_layout{new QFormLayout{}};
-    zone_type_layout->addRow(tr("Selected zone:"), zone_type_combo_);
-    zones_group_layout->addLayout(zone_type_layout);
+    zone_name_edit_ = new QLineEdit(zones_group);
+    zone_name_edit_->setObjectName(QStringLiteral("zoneName"));
+    zone_name_edit_->setPlaceholderText(tr("Zone name"));
+    zone_name_edit_->setToolTip(tr("Rename the selected zone"));
+    zone_name_edit_->setMaxLength(40);
+    auto* zone_details_layout{new QHBoxLayout{}};
+    zone_details_layout->addWidget(zone_name_edit_, /*stretch=*/1);
+    zone_details_layout->addWidget(zone_type_combo_, /*stretch=*/1);
+    zones_group_layout->addLayout(zone_details_layout);
 
     auto* settings_group{new QGroupBox(tr("Settings"), panel)};
     auto* settings_group_layout{new QVBoxLayout(settings_group)};
@@ -255,7 +279,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         cv::Mat const frameCopy{bgrFrame.clone()};
         QMetaObject::invokeMethod(
             this,
-            [this, frameCopy] { video_->setFrame(toQImage(frameCopy)); },
+            [this, frameCopy] {
+                if (running_)  // else processed after the user pressed Stop
+                {
+                    video_->setFrame(toQImage(frameCopy));
+                }
+            },
             Qt::QueuedConnection);
     });
     pipeline_->setStatsCallback([this](std::int32_t numDetections, double inferenceMs) {
@@ -293,6 +322,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         [this](cv::Mat const& frame, qint64 timestampMs) { pipeline_->submit(frame, timestampMs); },
         Qt::DirectConnection);
 
+    // Video files: process every frame (no drop) so the tracker sees small
+    // inter-frame motion and pose windows fill - matching the reference. Live
+    // cameras/streams keep latest-wins so we never lag behind.
+    connect(
+        source_.get(),
+        &FrameSource::opened,
+        this,
+        [this](bool isFile) { pipeline_->setDropOldFrames(!isFile); },
+        Qt::DirectConnection);
+
+    connect(source_.get(), &FrameSource::started, this, &MainWindow::onSourceStarted);
     connect(source_.get(), &FrameSource::fpsUpdated, this, &MainWindow::onFps);
     connect(source_.get(), &FrameSource::sourceEnded, this, &MainWindow::onSourceEnded);
     connect(source_.get(), &FrameSource::connectionLost, this, &MainWindow::onConnectionLost);
@@ -310,7 +350,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(cancel_zone_button_, &QPushButton::clicked, this, &MainWindow::onCancelZone);
     connect(delete_zone_button_, &QPushButton::clicked, this, &MainWindow::onDeleteZone);
     connect(zone_list_, &QListWidget::itemChanged, this, &MainWindow::onZoneItemChanged);
-    connect(zone_list_, &QListWidget::currentRowChanged, this, [this] { updateZoneTypeCombo(); });
+    connect(zone_list_, &QListWidget::currentRowChanged, this, [this] { updateZoneDetails(); });
+    connect(zone_name_edit_, &QLineEdit::editingFinished, this, &MainWindow::onZoneRenamed);
     connect(zone_type_combo_,
             QOverload<int>::of(&QComboBox::currentIndexChanged),
             this,
@@ -320,10 +361,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     connect(sound_check_, &QCheckBox::toggled, this, [this](bool enabled) {
         notifier_->setSoundEnabled(enabled);
         updateNotifierHint();
+        scheduleSave();
     });
     connect(desktop_check_, &QCheckBox::toggled, this, [this](bool enabled) {
         notifier_->setDesktopEnabled(enabled);
         updateNotifierHint();
+        scheduleSave();
     });
     connect(notifier_, &AlertNotifier::activated, this, [this] {
         showNormal();
@@ -350,16 +393,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         finish_zone_button_->setEnabled(editing_zones_ && count >= 3);
     });
 
-    // Seed the editor from the pipeline (no zones = full frame).
-    zones_ = pipeline_->zones();
-    refreshZoneList();
+    save_timer_ = new QTimer(this);
+    save_timer_->setSingleShot(true);
+    save_timer_->setInterval(500);
+    connect(save_timer_, &QTimer::timeout, this, &MainWindow::saveNow);
+
     setEditingZones(false);
+    applySettings(store_.load(settings_problem_));
+    updateBanner();
 
     resize(1100, 700);
 }
 
 MainWindow::~MainWindow()
 {
+    if (save_timer_->isActive())
+    {
+        saveNow();
+    }
     if (source_)
     {
         source_->stop();
@@ -387,29 +438,44 @@ void MainWindow::onStartStop()
         return;
     }
 
-    QString const source_text{source_edit_->text().trimmed()};
+    QString source_text{source_edit_->text().trimmed()};
     if (source_text.isEmpty())
     {
         onError(tr("Please enter a source."));
         return;
     }
+    if (Vision::hasHiddenSecrets(source_text))
+    {
+        // The field shows the address without its password; use the real one.
+        if (source_text != Vision::hideSecrets(current_source_))
+        {
+            onError(tr("Please type the full camera address again. Passwords are not saved."));
+            return;
+        }
+        source_text = current_source_;
+    }
 
-    status_label_->setText(tr("Opening %1...").arg(source_text));
+    // Keep the password out of the window, so out of screenshots too.
+    current_source_ = source_text;
+    QString const shown_source{Vision::hideSecrets(source_text)};
+    source_edit_->setText(shown_source);
+    settings_problem_.clear();  // the user has seen it by now
+    useZonesOf(Vision::sourceKey(source_text));
+    settings_.lastSource = shown_source;
+    scheduleSave();
+
     // People tracked in the previous video must not carry over.
     pipeline_->reset();
-    if (source_->start(source_text))
-    {
-        // Video files: process every frame (no drop) so the tracker sees small
-        // inter-frame motion and pose windows fill - matching the reference.
-        // Live cameras/streams keep latest-wins so we never lag behind.
-        pipeline_->setDropOldFrames(!source_->isSeekableFile());
-        setRunningState(true);
-        status_label_->setText(tr("Running: %1").arg(source_text));
-    }
-    else
-    {
-        setRunningState(false);
-    }
+    setRunningState(true);
+    start_stop_button_->setText(tr("Cancel"));
+    status_label_->setText(tr("Connecting to %1...").arg(shown_source));
+    source_->start(source_text);
+}
+
+void MainWindow::onSourceStarted()
+{
+    start_stop_button_->setText(tr("Stop"));
+    status_label_->setText(tr("Running: %1").arg(Vision::hideSecrets(current_source_)));
 }
 
 void MainWindow::onSourceEnded()
@@ -523,7 +589,8 @@ void MainWindow::onLowFrameRate(double fps)
 void MainWindow::updateBanner()
 {
     QStringList problems{};
-    for (QString const& problem : {model_problem_, camera_problem_, speed_problem_})
+    for (QString const& problem : 
+         {model_problem_, camera_problem_, speed_problem_, settings_problem_, save_problem_})
     {
         if (!problem.isEmpty())
         {
@@ -584,7 +651,13 @@ void MainWindow::onFinishZone()
     }
 
     Core::Zone zone{};
-    zone.name    = tr("Zone %1").arg(static_cast<int>(zones_.size()) + 1).toStdString();
+    zone.id      = next_zone_id_++;
+    int number{1};
+    while (isZoneNameTaken(zones_, tr("Zone %1").arg(number)))
+    {
+        ++number;
+    }
+    zone.name    = tr("Zone %1").arg(number).toStdString();
     zone.enabled = true;
     zone.polygon.reserve(points.size());
     for (QPointF const& point : points)
@@ -592,7 +665,7 @@ void MainWindow::onFinishZone()
         zone.polygon.emplace_back(static_cast<float>(point.x()), static_cast<float>(point.y()));
     }
     zones_.push_back(std::move(zone));
-    pipeline_->setZones(zones_);
+    onZonesChanged();
 
     video_->setEditMode(false);
     setEditingZones(false);
@@ -616,7 +689,7 @@ void MainWindow::onDeleteZone()
         return;
     }
     zones_.erase(zones_.begin() + row);
-    pipeline_->setZones(zones_);
+    onZonesChanged();
     refreshZoneList();
     status_label_->setText(tr("Deleted zone (%1 left)").arg(static_cast<int>(zones_.size())));
 }
@@ -632,7 +705,7 @@ void MainWindow::onZoneItemChanged(QListWidgetItem* item)
     if (zones_[static_cast<std::size_t>(row)].enabled != enabled)
     {
         zones_[static_cast<std::size_t>(row)].enabled = enabled;
-        pipeline_->setZones(zones_);
+        onZonesChanged();
         updateZoneHint();
     }
 }
@@ -645,14 +718,93 @@ void MainWindow::onZoneTypeChanged(int index)
         return;
     }
     zones_[static_cast<std::size_t>(row)].type = static_cast<Core::ZoneType>(index);
+    onZonesChanged();
+    refreshZoneList();
+}
+
+void MainWindow::onZoneRenamed()
+{
+    int const row{zone_list_->currentRow()};
+    if (row < 0 || row >= static_cast<int>(zones_.size()))
+    {
+        return;
+    }
+    Core::Zone& zone{zones_[static_cast<std::size_t>(row)]};
+    QString const name{zone_name_edit_->text().trimmed()};
+    if (name == QString::fromStdString(zone.name))
+    {
+        return;
+    }
+    if (name.isEmpty() || isZoneNameTaken(zones_, name, zone.id))
+    {
+        status_label_->setText(name.isEmpty() ? tr("A zone needs a name")
+                                              : tr("The name \"%1\" is already in use").arg(name));
+        updateZoneDetails();
+        return;
+    }
+    zone.name = name.toStdString();
+    onZonesChanged();
+    refreshZoneList();
+}
+
+void MainWindow::onZonesChanged()
+{
+    pipeline_->setZones(zones_);
+    settings_.zones[settings_.lastSourceKey] = zones_;
+    scheduleSave();
+}
+
+void MainWindow::useZonesOf(QString const& sourceKey)
+{
+    settings_.lastSourceKey = sourceKey;
+    auto const saved{settings_.zones.find(sourceKey)};
+    zones_ = (saved != settings_.zones.end()) ? saved->second : std::vector<Core::Zone>{};
+    for (Core::Zone const& zone : zones_)
+    {
+        next_zone_id_ = std::max(next_zone_id_, zone.id + 1);
+    }
     pipeline_->setZones(zones_);
     refreshZoneList();
 }
 
-void MainWindow::updateZoneTypeCombo()
+void MainWindow::applySettings(AppSettings const& settings)
+{
+    settings_ = settings;
+    source_edit_->setText(settings.lastSource);
+    cooldown_spin_->setValue(settings.cooldownSeconds);
+    sound_check_->setChecked(settings.soundEnabled);
+    desktop_check_->setChecked(settings.desktopEnabled);
+    confirm_time_spin_->setValue(settings.fall.confirmMs / 1000.0);
+    lying_time_spin_->setValue(qRound(settings.fall.lyingAlertMs / 1000.0));
+    fall_confidence_spin_->setValue(qRound(settings.fall.minFallConfidence * 100.0F));
+    lying_confidence_spin_->setValue(qRound(settings.fall.minLyingConfidence * 100.0F));
+    useZonesOf(settings.lastSourceKey);
+    save_timer_->stop();  // nothing new to save
+}
+
+void MainWindow::scheduleSave()
+{
+    save_timer_->start();
+}
+
+void MainWindow::saveNow()
+{
+    save_timer_->stop();
+    settings_.cooldownSeconds = cooldown_spin_->value();
+    settings_.soundEnabled    = sound_check_->isChecked();
+    settings_.desktopEnabled  = desktop_check_->isChecked();
+    settings_.fall            = fallSettings();
+    save_problem_             = store_.save(settings_);
+    updateBanner();
+}
+
+void MainWindow::updateZoneDetails()
 {
     int const row{zone_list_->currentRow()};
     bool const selected{row >= 0 && row < static_cast<int>(zones_.size())};
+    zone_name_edit_->setEnabled(selected && !editing_zones_);
+    zone_name_edit_->setText(
+        selected ? QString::fromStdString(zones_[static_cast<std::size_t>(row)].name) : QString{});
     QSignalBlocker const blocker{zone_type_combo_};
     zone_type_combo_->setEnabled(selected && !editing_zones_);
     zone_type_combo_->setCurrentIndex(
@@ -667,16 +819,23 @@ void MainWindow::onClearAlerts()
 void MainWindow::onCooldownChanged(int seconds)
 {
     pipeline_->setAlertCooldownMs(static_cast<std::int64_t>(seconds) * 1000);
+    scheduleSave();
 }
 
 void MainWindow::onFallSettingsChanged()
+{
+    pipeline_->setFallSettings(fallSettings());
+    scheduleSave();
+}
+
+Core::FallSettings MainWindow::fallSettings() const
 {
     Core::FallSettings settings{};
     settings.confirmMs          = confirm_time_spin_->value() * 1000.0;
     settings.lyingAlertMs       = lying_time_spin_->value() * 1000.0;
     settings.minFallConfidence  = static_cast<float>(fall_confidence_spin_->value()) / 100.0F;
     settings.minLyingConfidence = static_cast<float>(lying_confidence_spin_->value()) / 100.0F;
-    pipeline_->setFallSettings(settings);
+    return settings;
 }
 
 void MainWindow::setRunningState(bool running)
@@ -701,7 +860,7 @@ void MainWindow::setEditingZones(bool editing)
     cancel_zone_button_->setEnabled(editing);
     delete_zone_button_->setEnabled(!editing);
     zone_list_->setEnabled(!editing);
-    updateZoneTypeCombo();
+    updateZoneDetails();
 }
 
 void MainWindow::refreshZoneList()
@@ -725,7 +884,7 @@ void MainWindow::refreshZoneList()
         item->setCheckState(zone.enabled ? Qt::Checked : Qt::Unchecked);
     }
     zone_list_->setCurrentRow(std::min(row, static_cast<int>(zones_.size()) - 1));
-    updateZoneTypeCombo();
+    updateZoneDetails();
     updateZoneHint();
 }
 

@@ -63,7 +63,7 @@ bool NotificationClient::notify(Alert const& alert)
 
         std::string const key{std::to_string(alert.trackId) + '|' +
                               std::to_string(static_cast<int>(alert.type)) + '|' +
-                              alert.zoneName};
+                              std::to_string(alert.zoneId)};
         if (!last_dispatch_ms_.emplace(key, now).second)
         {
             return false;

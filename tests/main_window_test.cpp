@@ -3,9 +3,12 @@
 #include "ui/video_widget.h"
 #include "vision/frame_source.h"
 
+#include <mutex>
+
 #include <QApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,6 +23,26 @@ namespace
 {
 using ZoneGuardAI::UI::MainWindow;
 
+/** A settings file that does not exist yet, so tests never touch the user's. */
+QString newSettingsPath()
+{
+    static QTemporaryDir const directory{};
+    static int count{0};
+    return directory.filePath(QString::number(++count) + "/settings.json");
+}
+
+QLineEdit* sourceEdit(MainWindow& window)
+{
+    for (QLineEdit* candidate : window.findChildren<QLineEdit*>())
+    {
+        if (candidate->toolTip().contains("Camera index"))
+        {
+            return candidate;
+        }
+    }
+    return nullptr;
+}
+
 QPushButton* button(MainWindow& window, QString const& text)
 {
     for (QPushButton* candidate : window.findChildren<QPushButton*>())
@@ -32,10 +55,25 @@ QPushButton* button(MainWindow& window, QString const& text)
     return nullptr;
 }
 
+/** Draws a triangle on the video and finishes the zone. */
+void drawZone(MainWindow& window)
+{
+    using ZoneGuardAI::UI::VideoWidget;
+    auto* const video{window.findChild<VideoWidget*>()};
+    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
+
+    button(window, "Draw")->click();
+    for (QPoint const& point : {QPoint(50, 50), QPoint(150, 50), QPoint(100, 150)})
+    {
+        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, point);
+    }
+    button(window, "Finish")->click();
+}
+
 TEST(MainWindow, CannotStartWhileModelsAreMissing)
 {
     qputenv("ZONEGUARD_MODELS_DIR", "/nonexistent");
-    MainWindow window{};
+    MainWindow window{newSettingsPath()};
     window.show();
 
     auto* const banner{window.findChild<QLabel*>("problemBanner")};
@@ -46,7 +84,7 @@ TEST(MainWindow, CannotStartWhileModelsAreMissing)
     EXPECT_FALSE(button(window, "Start")->isEnabled());
 
     // Pressing Enter in the source field must not bypass the disabled button.
-    QMetaObject::invokeMethod(window.findChild<QLineEdit*>(), "returnPressed");
+    QMetaObject::invokeMethod(sourceEdit(window), "returnPressed");
     EXPECT_EQ(button(window, "Stop"), nullptr);
     EXPECT_TRUE(banner->isVisible());
 }
@@ -54,7 +92,7 @@ TEST(MainWindow, CannotStartWhileModelsAreMissing)
 TEST(MainWindow, CanStartWithAllModels)
 {
     qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
-    MainWindow window{};
+    MainWindow window{newSettingsPath()};
     window.show();
 
     EXPECT_FALSE(window.findChild<QLabel*>("problemBanner")->isVisible());
@@ -84,11 +122,11 @@ TEST(MainWindow, LostCameraIsShownAndAlerted)
     }
 
     qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
-    MainWindow window{};
+    MainWindow window{newSettingsPath()};
     window.show();
-    window.findChild<QLineEdit*>()->setText(path);
+    sourceEdit(window)->setText(path);
     button(window, "Start")->click();
-    ASSERT_NE(button(window, "Stop"), nullptr);
+    ASSERT_TRUE(QTest::qWaitFor([&] { return button(window, "Stop") != nullptr; }));
 
     auto* const source{window.findChild<FrameSource*>()};
     auto* const banner{window.findChild<QLabel*>("problemBanner")};
@@ -122,20 +160,10 @@ TEST(MainWindow, LostCameraIsShownAndAlerted)
 
 TEST(MainWindow, ANewZoneCanBecomeARestArea)
 {
-    using ZoneGuardAI::UI::VideoWidget;
-
     qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
-    MainWindow window{};
+    MainWindow window{newSettingsPath()};
     window.show();
-    auto* const video{window.findChild<VideoWidget*>()};
-    video->setFrame(QImage(video->size(), QImage::Format_RGB888));
-
-    button(window, "Draw")->click();
-    for (QPoint const& point : {QPoint(50, 50), QPoint(150, 50), QPoint(100, 150)})
-    {
-        QTest::mouseClick(video, Qt::LeftButton, Qt::NoModifier, point);
-    }
-    button(window, "Finish")->click();
+    drawZone(window);
 
     auto* const type{window.findChild<QComboBox*>("zoneType")};
     auto* const hint{window.findChild<QLabel*>("zoneHint")};
@@ -148,6 +176,148 @@ TEST(MainWindow, ANewZoneCanBecomeARestArea)
     EXPECT_TRUE(hint->text().contains("full frame"));
     button(window, "Delete")->click();
     EXPECT_FALSE(type->isEnabled());
+}
+
+QStringList zoneNames(MainWindow& window)
+{
+    QStringList names{};
+    auto* const list{window.findChild<QListWidget*>("zoneList")};
+    for (int row{0}; row < list->count(); ++row)
+    {
+        names << list->item(row)->text();
+    }
+    return names;
+}
+
+void rename(MainWindow& window, QString const& name)
+{
+    auto* const edit{window.findChild<QLineEdit*>("zoneName")};
+    edit->setText(name);
+    QMetaObject::invokeMethod(edit, "editingFinished");
+}
+
+TEST(MainWindow, ZoneNamesStayUnique)
+{
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    MainWindow window{newSettingsPath()};
+    window.show();
+    drawZone(window);
+    drawZone(window);
+    window.findChild<QListWidget*>("zoneList")->setCurrentRow(0);
+    button(window, "Delete")->click();
+    drawZone(window);
+    EXPECT_EQ(zoneNames(window), (QStringList{"Zone 2", "Zone 1"}));
+
+    rename(window, " Bath ");
+    EXPECT_EQ(zoneNames(window), (QStringList{"Zone 2", "Bath"}));
+    for (char const* const refused : {"zone 2", "", "Full Frame"})
+    {
+        rename(window, refused);
+        EXPECT_EQ(zoneNames(window), (QStringList{"Zone 2", "Bath"}));
+        EXPECT_EQ(window.findChild<QLineEdit*>("zoneName")->text(), "Bath");
+    }
+}
+
+TEST(MainWindow, ZonesAndSettingsSurviveARestart)
+{
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    QString const path{newSettingsPath()};
+    {
+        MainWindow window{path};
+        window.show();
+        drawZone(window);
+        rename(window, "Bed");
+        window.findChild<QComboBox*>("zoneType")->setCurrentIndex(1);
+        window.findChild<QSpinBox*>("lyingTime")->setValue(25);
+        EXPECT_FALSE(window.findChild<QLabel*>("problemBanner")->isVisible());
+    }  // closed before the delayed save
+
+    MainWindow window{path};
+    EXPECT_EQ(zoneNames(window), QStringList{"Bed (rest area)"});
+    EXPECT_EQ(window.findChild<QSpinBox*>("lyingTime")->value(), 25);
+}
+
+TEST(MainWindow, ADamagedSettingsFileIsReported)
+{
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    QTemporaryDir directory{};
+    QFile file{directory.filePath("settings.json")};
+    ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+    file.write("{ broken");
+    file.close();
+
+    MainWindow window{file.fileName()};
+    window.show();
+    auto* const banner{window.findChild<QLabel*>("problemBanner")};
+    EXPECT_TRUE(banner->isVisible());
+    EXPECT_TRUE(banner->text().contains("settings.json.damaged"));
+    EXPECT_TRUE(button(window, "Start")->isEnabled());
+}
+
+/** All text a screenshot of the window could show. */
+QString visibleText(MainWindow& window)
+{
+    QStringList texts{};
+    for (QLabel* label : window.findChildren<QLabel*>())
+    {
+        texts << label->text();
+    }
+    for (QLineEdit* edit : window.findChildren<QLineEdit*>())
+    {
+        texts << edit->text();
+    }
+    return texts.join('\n');
+}
+
+TEST(MainWindow, CameraPasswordsAreNeitherShownNorSaved)
+{
+    using ZoneGuardAI::Vision::FrameSource;
+
+    qputenv("ZONEGUARD_MODELS_DIR", ZONEGUARD_TEST_DATA "/clean");
+    QString const path{newSettingsPath()};
+    QStringList opened{};
+    std::mutex mutex{};
+    auto const openedCount = [&] {
+        std::lock_guard<std::mutex> const lock{mutex};
+        return opened.size();
+    };
+    QString const address{"rtsp://admin:geheim@cam/live"};
+    {
+        MainWindow window{path};
+        window.show();
+        window.findChild<FrameSource*>()->setOpener([&](QString const& source) {
+            std::lock_guard<std::mutex> const lock{mutex};
+            opened << source;
+            return std::make_unique<cv::VideoCapture>();  // cannot be opened
+        });
+
+        sourceEdit(window)->setText(address);
+        button(window, "Start")->click();
+        auto* const startStop{window.findChild<QPushButton*>("startStop")};
+        EXPECT_EQ(startStop->text(), "Cancel");
+        EXPECT_TRUE(visibleText(window).contains("Connecting to rtsp://***@cam/live"));
+        EXPECT_FALSE(visibleText(window).contains("geheim"));
+        ASSERT_TRUE(QTest::qWaitFor([&] { return button(window, "Start") != nullptr; }));
+        EXPECT_TRUE(visibleText(window).contains("Cannot open source"));
+        EXPECT_FALSE(visibleText(window).contains("geheim"));
+
+        // Starting again still uses the real address.
+        button(window, "Start")->click();
+        ASSERT_TRUE(QTest::qWaitFor([&] { return openedCount() == 2; }));
+        EXPECT_EQ(opened, (QStringList{address, address}));
+        ASSERT_TRUE(QTest::qWaitFor([&] { return button(window, "Start") != nullptr; }));
+    }
+
+    QFile file{path};
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    EXPECT_FALSE(file.readAll().contains("geheim"));
+
+    // After a restart the password is gone, and the app asks for it.
+    MainWindow window{path};
+    EXPECT_EQ(sourceEdit(window)->text(), "rtsp://***@cam/live");
+    button(window, "Start")->click();
+    EXPECT_EQ(window.findChild<QPushButton*>("startStop")->text(), "Start");
+    EXPECT_TRUE(visibleText(window).contains("type the full camera address again"));
 }
 }  // namespace
 
