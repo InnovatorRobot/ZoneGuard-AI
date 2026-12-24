@@ -64,6 +64,7 @@ class MainWindow : public QMainWindow
     void onZoneItemChanged(QListWidgetItem* item);
     void onClearAlerts();
     void onCooldownChanged(int seconds);
+    void onFallSettingsChanged();
 
  private:
     void setRunningState(bool running);
@@ -93,6 +94,9 @@ class MainWindow : public QMainWindow
     QListWidget* alerts_list_{nullptr};
     QPushButton* clear_alerts_button_{nullptr};
     QSpinBox* cooldown_spin_{nullptr};
+    QSpinBox* confirm_frames_spin_{nullptr};
+    QSpinBox* fall_confidence_spin_{nullptr};
+    QSpinBox* lying_confidence_spin_{nullptr};
 
     std::vector<Core::Zone> zones_{};
     bool models_ready_{false};

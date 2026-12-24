@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QDockWidget>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -132,13 +133,38 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     zones_group_layout->addLayout(zone_buttons);
 
     auto* settings_group{new QGroupBox(tr("Settings"), panel)};
-    auto* settings_layout{new QHBoxLayout(settings_group)};
-    auto* cooldown_label{new QLabel(tr("Alert cooldown (s):"), settings_group)};
+    auto* settings_layout{new QFormLayout(settings_group)};
     cooldown_spin_ = new QSpinBox(settings_group);
     cooldown_spin_->setRange(0, 600);
     cooldown_spin_->setValue(5);
-    settings_layout->addWidget(cooldown_label);
-    settings_layout->addWidget(cooldown_spin_, /*stretch=*/1);
+    settings_layout->addRow(tr("Alert cooldown (s):"), cooldown_spin_);
+
+    Core::FallSettings const fall_defaults{};
+    auto const add_fall_spin = [&](QString const& label, QString const& tip, int max, int value) {
+        auto* const spin{new QSpinBox(settings_group)};
+        spin->setRange(1, max);
+        spin->setValue(value);
+        spin->setToolTip(tip);
+        settings_layout->addRow(label, spin);
+        return spin;
+    };
+    confirm_frames_spin_ = add_fall_spin(
+        tr("Frames to confirm a fall:"),
+        tr("Higher values give fewer false alarms but slower alerts. 1 alerts immediately."),
+        30,
+        fall_defaults.requiredFrames);
+    confirm_frames_spin_->setObjectName(QStringLiteral("confirmFrames"));
+    QString const confidence_tip{
+        tr("Predictions below this are ignored. Real falls can score under 10 %, so raising "
+           "this may miss them.")};
+    fall_confidence_spin_ = add_fall_spin(tr("Min. \"Fall Down\" score (%):"),
+                                          confidence_tip,
+                                          100,
+                                          qRound(fall_defaults.minFallConfidence * 100.0F));
+    lying_confidence_spin_ = add_fall_spin(tr("Min. \"Lying Down\" score (%):"),
+                                           confidence_tip,
+                                           100,
+                                           qRound(fall_defaults.minLyingConfidence * 100.0F));
 
     auto* alerts_group{new QGroupBox(tr("Alerts"), panel)};
     auto* alerts_layout{new QVBoxLayout(alerts_group)};
@@ -239,6 +265,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
             QOverload<int>::of(&QSpinBox::valueChanged),
             this,
             &MainWindow::onCooldownChanged);
+    for (QSpinBox* const spin :
+         {confirm_frames_spin_, fall_confidence_spin_, lying_confidence_spin_})
+    {
+        connect(spin,
+                QOverload<int>::of(&QSpinBox::valueChanged),
+                this,
+                &MainWindow::onFallSettingsChanged);
+    }
     connect(video_.get(), &VideoWidget::editPointsChanged, this, [this](int count) {
         finish_zone_button_->setEnabled(editing_zones_ && count >= 3);
     });
@@ -446,6 +480,15 @@ void MainWindow::onClearAlerts()
 void MainWindow::onCooldownChanged(int seconds)
 {
     pipeline_->setAlertCooldownMs(static_cast<std::int64_t>(seconds) * 1000);
+}
+
+void MainWindow::onFallSettingsChanged()
+{
+    Core::FallSettings settings{};
+    settings.requiredFrames     = confirm_frames_spin_->value();
+    settings.minFallConfidence  = static_cast<float>(fall_confidence_spin_->value()) / 100.0F;
+    settings.minLyingConfidence = static_cast<float>(lying_confidence_spin_->value()) / 100.0F;
+    pipeline_->setFallSettings(settings);
 }
 
 void MainWindow::setRunningState(bool running)

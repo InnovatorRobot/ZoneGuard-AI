@@ -104,6 +104,22 @@ TEST_F(PipelineTest, FallAlertsOnTheFullFrameByDefault)
     EXPECT_TRUE(problems().empty());
 }
 
+// The action model needs 30 poses, so 60 frames give 30 fall predictions.
+TEST_F(PipelineTest, FallMustLastSeveralFrames)
+{
+    start("clean");
+    EXPECT_EQ(feed(true, 60)["Full frame"], 26);
+}
+
+TEST_F(PipelineTest, FallSettingsAreApplied)
+{
+    pipeline_.setFallSettings({0.05F, 0.05F, 1});
+    start("clean");
+    EXPECT_EQ(feed(true, 60)["Full frame"], 30);
+    pipeline_.setFallSettings({0.95F, 0.95F, 1});  // the stand-in model says 90 %
+    EXPECT_TRUE(feed(true, 40).empty());
+}
+
 TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
 {
     start("clean");
@@ -111,19 +127,13 @@ TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
     EXPECT_TRUE(feed(false, 60).empty());
 }
 
-TEST_F(PipelineTest, TrackExpiresEvenWhenPoseSeesAPersonInTheBackground)
+// In assets/demo.gif the detector reports nobody for almost the whole clip,
+// including the fall; only the pose model still sees the person.
+TEST_F(PipelineTest, KeepsAlertingWhenOnlyThePoseModelSeesThePerson)
 {
-    start("noisy");
+    start("pose_only");
     ASSERT_FALSE(feed(true, 40).empty());
-    feed(false, 31);  // max_age frames of grace for a detector that lost a real person
-    EXPECT_TRUE(feed(false, 60).empty());
-}
-
-TEST_F(PipelineTest, ShortDetectorGapKeepsAlerting)
-{
-    start("noisy");
-    ASSERT_FALSE(feed(true, 40).empty());
-    EXPECT_EQ(feed(false, 10)["Full frame"], 10);
+    EXPECT_EQ(feed(false, 100)["Full frame"], 100);
 }
 
 TEST_F(PipelineTest, FallOutsideTheDrawnZoneDoesNotAlert)

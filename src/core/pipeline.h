@@ -14,6 +14,7 @@
 
 #include "core/action_recognizer.h"
 #include "core/detector.h"
+#include "core/fall_filter.h"
 #include "core/notification.h"
 #include "core/pose_estimator.h"
 #include "core/tracker.h"
@@ -85,6 +86,9 @@ class Pipeline
      */
     void setZones(std::vector<Zone> zones);
 
+    /** Change when a fall is confirmed. Thread-safe; safe to call while running. */
+    void setFallSettings(FallSettings const& settings);
+
     /** Snapshot of the current monitoring zones. Thread-safe. */
     std::vector<Zone> zones() const;
 
@@ -119,6 +123,9 @@ class Pipeline
 
     mutable std::mutex zones_mutex_;
     ZoneMonitor zone_monitor_;
+    FallSettings fall_settings_{};  // guarded by zones_mutex_
+
+    FallFilter fall_filter_{};  // worker thread only
 
     NotificationClient notifier_;
 

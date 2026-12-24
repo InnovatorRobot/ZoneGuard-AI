@@ -115,10 +115,10 @@ def main():
     detector("clean")
     pose("clean", 0.40)
     action("clean")
-    # Worst case: pose confidently "sees" a person on an empty frame.
-    detector("noisy")
-    pose("noisy", 0.95)
-    action("noisy")
+    # On a dark frame the detector misses the person but pose still finds them.
+    detector("pose_only")
+    pose("pose_only", 0.95)
+    action("pose_only")
     # Loads, but the action model rejects every input.
     detector("failing_action")
     pose("failing_action", 0.40)

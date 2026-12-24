@@ -11,6 +11,7 @@ include(GoogleTest)
 
 add_executable(core_tests
     zone_test.cpp
+    fall_filter_test.cpp
     tracker_test.cpp
     pipeline_test.cpp
 )
