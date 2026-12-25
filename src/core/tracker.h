@@ -5,19 +5,16 @@
 #include <deque>
 #include <vector>
 
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
 
-#include "core/kalman_filter.h"
+#include "core/box_motion.h"
 #include "core/types.h"
 
 namespace ZoneGuardAI
 {
 namespace Core
 {
-/**
- * A measurement fed to the tracker for a single frame: the person's bounding
- * box (x1, y1, x2, y2), its pose keypoints and an overall confidence.
- */
+/** One person in one frame: the box (x1, y1, x2, y2), the pose and how sure it is. */
 struct TrackInput
 {
     float x1{0.0F};
@@ -31,53 +28,37 @@ struct TrackInput
     bool predicted{false};
 };
 
-enum class TrackState
+struct TrackerSettings
 {
-    Tentative = 1,
-    Confirmed = 2,
-    Deleted   = 3
+    /** A person must overlap their expected box at least this much (IoU). */
+    float minOverlap{0.3F};
+    /** Somebody who was not seen for this long is forgotten. */
+    double keepMs{1200.0};
+    /** Frames in which somebody must be seen before they count. */
+    std::int32_t confirmAfter{3};
+    /** How much of the past `poseWindow` can return. */
+    double historyMs{1200.0};
 };
 
-/**
- * A single tracked person. Holds the Kalman state plus a bounded, timestamped
- * history of poses (used by the later action-recognition stage).
- *
- * Ports Track/Tracker.py's `Track`.
- */
+/** One person over time: a number, the expected box and the latest poses. */
 class Track
 {
  public:
-    Track(cv::Mat mean,
-          cv::Mat covariance,
-          std::int32_t trackId,
-          std::int32_t nInit,
-          double maxAgeMs,
-          double historyMs);
+    Track(std::int32_t id, TrackInput const& first);
 
-    void predict(KalmanFilter const& kf, double elapsedMs);
-    void update(KalmanFilter const& kf, TrackInput const& detection);
-    void markMissed();
-
-    bool isTentative() const { return state_ == TrackState::Tentative; }
-    bool isConfirmed() const { return state_ == TrackState::Confirmed; }
-    bool isDeleted() const { return state_ == TrackState::Deleted; }
-
-    /** Current box as (x1, y1, x2, y2) in image coordinates. */
-    cv::Vec4f toTlbr() const;
-    cv::Point2f center() const;
-
-    std::int32_t id() const { return track_id_; }
-    /** Frames since the last measurement. */
-    std::int32_t timeSinceUpdate() const { return time_since_update_; }
-
+    std::int32_t id() const { return id_; }
+    /** Seen often enough to be a person and not a mistake of the detector. */
+    bool isConfirmed() const { return confirmed_; }
+    /** Seen in the current frame. */
+    bool isVisible() const { return !missed_; }
     /** Time since the track started. */
-    double clockMs() const { return clock_ms_; }
+    double ageMs() const { return age_ms_; }
 
-    cv::Mat const& mean() const { return mean_; }
-    cv::Mat const& covariance() const { return covariance_; }
+    /** (x1, y1, x2, y2) in the picture. */
+    cv::Vec4f box() const { return motion_.box(); }
 
-    /** The newest pose, or null before the first update. */
-    Pose const* latestPose() const { return history_.empty() ? nullptr : &history_.back().pose; }
+    /** The newest pose. */
+    Pose const& latestPose() const { return history_.back().pose; }
 
     /**
      * The last `count` poses at a fixed spacing, interpolated from the frames
@@ -86,70 +67,52 @@ class Track
     std::deque<Pose> poseWindow(std::int32_t count, double intervalMs) const;
 
  private:
-    cv::Mat mean_;
-    cv::Mat covariance_;
-
-    std::int32_t track_id_{0};
-    std::int32_t hits_{1};
-    std::int32_t time_since_update_{0};
-    double time_since_update_ms_{0.0};
-    double clock_ms_{0.0};
-    std::int32_t n_init_{0};
-    double max_age_ms_{0.0};
-    double history_ms_{0.0};
+    friend class Tracker;
 
     struct TimedPose
     {
         double timeMs{0.0};
         Pose pose{};
     };
+
+    void advance(double elapsedMs);
+    void see(TrackInput const& person, TrackerSettings const& settings);
+
+    std::int32_t id_{0};
+    BoxMotion motion_;
     std::deque<TimedPose> history_{};
-    TrackState state_{TrackState::Tentative};
+    std::int32_t sightings_{1};
+    bool confirmed_{false};
+    bool missed_{false};
+    double age_ms_{0.0};
+    double unseen_ms_{0.0};
 };
 
 /**
- * Multi-person tracker: Kalman prediction + IoU matching cascade.
+ * Follows people from frame to frame, so that everybody keeps their number.
  *
- * Ports Track/Tracker.py's `Tracker`, Track/iou_matching.py and
- * Track/linear_assignment.py (the Hungarian solver replaces SciPy's
- * `linear_sum_assignment`). Qt-free, OpenCV-only.
+ * For each frame, call `advance` and then `observe`. People are matched with the
+ * tracks by how much their boxes overlap the expected ones.
  */
 class Tracker
 {
  public:
-    /**
-     * Tracks expire after `maxAgeMs` without a measurement and keep the poses
-     * of the last `historyMs`. `nInit` is a number of frames.
-     */
-    Tracker(float maxIouDistance, double maxAgeMs, std::int32_t nInit, double historyMs);
+    explicit Tracker(TrackerSettings const& settings = {});
 
-    /** Propagate all tracks by the time since the last frame. Call before `update`. */
-    void predict(double elapsedMs);
+    /** Moves every track to where its person should be now. */
+    void advance(double elapsedMs);
 
-    /** Associate detections to tracks and manage the track set. */
-    void update(std::vector<TrackInput> const& detections);
+    /** Continues the tracks with the people in this frame, and starts and ends tracks. */
+    void observe(std::vector<TrackInput> const& people);
 
     std::vector<Track> const& tracks() const { return tracks_; }
 
  private:
-    struct MatchResult
-    {
-        std::vector<std::pair<std::int32_t, std::int32_t>> matches{};
-        std::vector<std::int32_t> unmatchedTracks{};
-        std::vector<std::int32_t> unmatchedDetections{};
-    };
+    double fit(Track const& track, TrackInput const& person) const;
 
-    MatchResult match(std::vector<TrackInput> const& detections) const;
-    void initiateTrack(TrackInput const& detection);
-
-    float max_iou_distance_{0.7F};
-    double max_age_ms_{0.0};
-    std::int32_t n_init_{0};
-    double history_ms_{0.0};
-    std::int32_t next_id_{1};
-
-    KalmanFilter kf_{};
+    TrackerSettings settings_{};
     std::vector<Track> tracks_{};
+    std::int32_t next_id_{1};
 };
 
 }  // namespace Core

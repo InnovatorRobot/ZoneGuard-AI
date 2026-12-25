@@ -129,25 +129,25 @@ TEST_F(PipelineTest, FallAlertsOnTheFullFrameByDefault)
     EXPECT_TRUE(problems().empty());
 }
 
-// The action model needs 30 poses, so 60 frames give 30 fall predictions.
+// The action model needs 30 poses, so 60 frames give 31 fall predictions.
 TEST_F(PipelineTest, FallMustLastSeveralFrames)
 {
     start("clean");
-    EXPECT_EQ(feed(true, 60)["Full frame"], 26);
+    EXPECT_EQ(feed(true, 60)["Full frame"], 27);
 }
 
 // Two people who stand close together must not become one.
 TEST_F(PipelineTest, NeighboursEachRaiseAlerts)
 {
     start("two_people");
-    EXPECT_EQ(feed(true, 60)["Full frame"], 2 * 26);
+    EXPECT_EQ(feed(true, 60)["Full frame"], 2 * 27);
 }
 
 TEST_F(PipelineTest, FallSettingsAreApplied)
 {
     pipeline_.setFallSettings({0.05F, 0.05F, 0.0});
     start("clean");
-    EXPECT_EQ(feed(true, 60)["Full frame"], 30);
+    EXPECT_EQ(feed(true, 60)["Full frame"], 31);
     pipeline_.setFallSettings({0.95F, 0.95F, 0.0});  // the stand-in model says 90 %
     EXPECT_TRUE(feed(true, 40).empty());
 }
