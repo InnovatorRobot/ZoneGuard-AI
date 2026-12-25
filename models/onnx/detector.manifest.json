@@ -44,7 +44,7 @@
   "postprocessing": {
     "box_convert": "cxcywh -> xyxy",
     "conf_thres": 0.45,
-    "nms_thres": 0.2,
+    "nms_thres": 0.5,
     "rescale": "undo ResizePadding to original frame coords",
     "expand_bb": 10
   },

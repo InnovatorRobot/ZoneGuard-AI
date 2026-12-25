@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <utility>
 
 namespace ZoneGuardAI
 {
@@ -12,20 +13,8 @@ namespace Core
 {
 namespace
 {
-// Candidate box used internally during post-processing. Keeps the objectness
-// confidence separately so the weighted NMS merge matches the reference.
-struct Candidate
-{
-    float x1;
-    float y1;
-    float x2;
-    float y2;
-    float obj;
-    float score;
-};
-
 // IoU with the +1 pixel convention used by Detection/Utils.bbox_iou.
-float boxIou(Candidate const& lhs, Candidate const& rhs)
+float boxIou(Detection const& lhs, Detection const& rhs)
 {
     float const ix1{std::max(lhs.x1, rhs.x1)};
     float const iy1{std::max(lhs.y1, rhs.y1)};
@@ -42,54 +31,25 @@ float boxIou(Candidate const& lhs, Candidate const& rhs)
     return intersection / (lhsArea + rhsArea - intersection + 1e-16F);
 }
 
-// Non-Maximum-Suppression with the reference's confidence-weighted box merge.
-// Single class, so detection labels always match.
-Detections nonMaxSuppression(std::vector<Candidate> const& candidatesIn, float nmsThreshold)
+// Keeps the best box of each group of overlapping boxes. Boxes are not averaged:
+// the average of two people fits neither.
+Detections nonMaxSuppression(Detections candidates, float nmsThreshold)
 {
-    std::vector<Candidate> detections{candidatesIn};
-    std::sort(detections.begin(), detections.end(), [](Candidate const& lhs, Candidate const& rhs) {
+    std::sort(candidates.begin(), candidates.end(), [](Detection const& lhs, Detection const& rhs) {
         return lhs.score > rhs.score;
     });
 
-    Detections output{};
-    while (!detections.empty())
+    Detections kept{};
+    for (Detection const& candidate : candidates)
     {
-        Candidate const top{detections.front()};
-
-        float weighted_x1{0.0F};
-        float weighted_y1{0.0F};
-        float weighted_x2{0.0F};
-        float weighted_y2{0.0F};
-        float weight_sum{0.0F};
-        std::vector<Candidate> remaining{};
-        remaining.reserve(detections.size());
-        for (Candidate const& detection : detections)
+        if (std::none_of(kept.begin(), kept.end(), [&](Detection const& better) {
+                return boxIou(better, candidate) > nmsThreshold;
+            }))
         {
-            if (boxIou(top, detection) > nmsThreshold)
-            {
-                weighted_x1 += detection.obj * detection.x1;
-                weighted_y1 += detection.obj * detection.y1;
-                weighted_x2 += detection.obj * detection.x2;
-                weighted_y2 += detection.obj * detection.y2;
-                weight_sum += detection.obj;
-            }
-            else
-            {
-                remaining.push_back(detection);
-            }
+            kept.push_back(candidate);
         }
-
-        Detection merged{};
-        merged.x1    = weighted_x1 / weight_sum;
-        merged.y1    = weighted_y1 / weight_sum;
-        merged.x2    = weighted_x2 / weight_sum;
-        merged.y2    = weighted_y2 / weight_sum;
-        merged.score = top.score;
-        output.push_back(merged);
-
-        detections.swap(remaining);
     }
-    return output;
+    return kept;
 }
 }  // namespace
 
@@ -241,7 +201,7 @@ Detections Detector::detect(cv::Mat const& bgr)
     std::int64_t const stride{outputShape[2]};
 
     // --- Confidence filter + xywh->xyxy --------------------------------------
-    std::vector<Candidate> candidates{};
+    Detections candidates{};
     candidates.reserve(static_cast<std::size_t>(numBoxes));
     for (std::int64_t boxIndex{0}; boxIndex < numBoxes; ++boxIndex)
     {
@@ -256,11 +216,10 @@ Detections Detector::detect(cv::Mat const& bgr)
         float const centerY{box[1]};
         float const boxWidth{box[2]};
         float const boxHeight{box[3]};
-        candidates.push_back(Candidate{centerX - boxWidth / 2.0F,
+        candidates.push_back(Detection{centerX - boxWidth / 2.0F,
                                        centerY - boxHeight / 2.0F,
                                        centerX + boxWidth / 2.0F,
                                        centerY + boxHeight / 2.0F,
-                                       objectness,
                                        objectness * classConfidence});
     }
     if (candidates.empty())
@@ -268,7 +227,7 @@ Detections Detector::detect(cv::Mat const& bgr)
         return {};
     }
 
-    Detections kept{nonMaxSuppression(candidates, nms_threshold_)};
+    Detections kept{nonMaxSuppression(std::move(candidates), nms_threshold_)};
 
     // --- Rescale boxes back to original frame + expand + clamp ---------------
     float const padX{(static_cast<float>(side) - resizeScale * static_cast<float>(originalWidth)) /

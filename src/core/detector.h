@@ -15,14 +15,12 @@ namespace ZoneGuardAI
 namespace Core
 {
 /**
- * Tiny-YOLOv3 one-class person detector running on ONNX Runtime.
+ * One-class person detector (a fine-tuned YOLO11n) running on ONNX Runtime.
  *
- * Ports the pre/post-processing of DetectorLoader.TinyYOLOv3_onecls and
- * Detection/Utils.py from the reference project:
- *   - ResizePadding the BGR frame to a square `inputSize`,
+ *   - resizes the BGR frame to a square `inputSize`, padding the rest,
  *   - BGR->RGB, scale to [0,1], NCHW float input,
  *   - run the ONNX graph -> raw [cx,cy,w,h,obj,cls] candidates,
- *   - confidence filter + Non-Maximum-Suppression (with weighted box merge),
+ *   - confidence filter + non-maximum suppression (keeps the best box),
  *   - rescale boxes back to the original frame and expand slightly.
  *
  * The Detector is intentionally Qt-free so the vision core stays reusable.
@@ -47,7 +45,7 @@ class Detector
     /** True when the last call failed inside the model (not just "found nobody"). */
     bool lastRunFailed() const { return last_run_failed_; }
 
-    // --- Tunable parameters (defaults match the reference / manifest) ---------
+    // --- Tunable parameters (defaults match the manifest) ---------
     void setInputSize(std::int32_t inputSize) { input_size_ = inputSize; }
     void setConfThreshold(float threshold) { conf_threshold_ = threshold; }
     void setNmsThreshold(float threshold) { nms_threshold_ = threshold; }
@@ -67,8 +65,9 @@ class Detector
     std::string output_name_;
 
     std::int32_t input_size_{384};
+    // Both limits were measured on COCO, see docs/detector-thresholds.md.
     float conf_threshold_{0.45F};
-    float nms_threshold_{0.20F};
+    float nms_threshold_{0.50F};
     std::int32_t expand_pixels_{10};
 };
 
