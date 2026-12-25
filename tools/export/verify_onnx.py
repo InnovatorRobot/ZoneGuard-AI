@@ -6,8 +6,8 @@ confirm an exported (or swapped) model loads and runs before wiring it into the
 C++/Qt app.
 
 Usage:
-    python verify_onnx.py            # check all models present
-    python verify_onnx.py detector   # check one
+    python -m tools.export.verify_onnx            # check all models present
+    python -m tools.export.verify_onnx detector   # check one
 """
 
 import os
@@ -15,7 +15,7 @@ import sys
 
 import numpy as np
 
-import config
+from tools.export import config
 
 
 def _rand_for(inp):

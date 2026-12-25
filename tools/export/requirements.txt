@@ -1,0 +1,10 @@
+# Tested together with Python 3.12. ONNX Runtime is the version the C++ app uses,
+# so the checks here also show that the app can read the models.
+torch==2.13.0
+torchvision==0.28.0
+ultralytics==8.4.115
+onnx==1.22.0
+onnxscript==0.7.1
+onnxruntime==1.17.1
+numpy<2
+tqdm  # needed by the original project

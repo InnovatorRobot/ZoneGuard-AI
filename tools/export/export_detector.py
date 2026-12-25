@@ -2,9 +2,11 @@
 [1, N, 6] = cx,cy,w,h,obj_conf,class_conf contract, so detector.cpp is unchanged."""
 
 import os
+
 import torch
 from ultralytics import YOLO
-import tools.export.config as config
+
+from tools.export import config
 from tools.export._common import export_onnx, parity_check, write_manifest
 
 
@@ -27,17 +29,15 @@ def main():
     out_dir = config.ensure_output_dir()
     size = cfg["input_size"]  # 384
 
-    weights = os.environ.get(
-        "ZONEGUARD_YOLO_WEIGHTS",
-        "runs/detect/zoneguard_person/weights/best.pt",
-    )
+    weights = config.trained_detector_weights()
+    print(f"[detector] loading {weights}")
     inner = YOLO(weights).model.fuse().eval()
     wrapper = YoloToLegacy(inner).eval()
 
     dummy = torch.rand(1, 3, size, size)
     onnx_path = os.path.join(out_dir, f"{cfg['name']}.onnx")
 
-    export_onnx(
+    opset = export_onnx(
         wrapper,
         (dummy,),
         onnx_path,
@@ -92,10 +92,10 @@ def main():
                 "rescale": "undo ResizePadding to original frame coords",
                 "expand_bb": 10,
             },
-            "opset": config.OPSET,
+            "opset": opset,
         },
     )
-    print("[detector-yolo] done.")
+    print("[detector] done.\n")
 
 
 if __name__ == "__main__":

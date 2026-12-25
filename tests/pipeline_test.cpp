@@ -133,6 +133,13 @@ TEST_F(PipelineTest, FallMustLastSeveralFrames)
     EXPECT_EQ(feed(true, 60)["Full frame"], 26);
 }
 
+// Two people who stand close together must not become one.
+TEST_F(PipelineTest, NeighboursEachRaiseAlerts)
+{
+    start("two_people");
+    EXPECT_EQ(feed(true, 60)["Full frame"], 2 * 26);
+}
+
 TEST_F(PipelineTest, FallSettingsAreApplied)
 {
     pipeline_.setFallSettings({0.05F, 0.05F, 0.0});

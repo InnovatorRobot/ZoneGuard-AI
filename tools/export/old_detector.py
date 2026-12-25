@@ -1,4 +1,7 @@
-"""Export the Tiny-YOLOv3 one-class person detector to ONNX.
+"""Export the first person detector (Tiny-YOLOv3) to ONNX.
+
+The app now uses the YOLO11n from `export_detector.py`. This one is written to
+models/onnx/old/, so it never replaces the new one.
 
 Reproduces DetectorLoader.TinyYOLOv3_onecls's model load. The exported graph
 takes a single NCHW float image in [0, 1] and returns raw candidate boxes
@@ -11,8 +14,13 @@ import os
 
 import torch
 
-from _common import add_repo_root_to_path, export_onnx, parity_check, write_manifest
-import config
+from tools.export import config
+from tools.export._common import (
+    add_repo_root_to_path,
+    export_onnx,
+    parity_check,
+    write_manifest,
+)
 
 add_repo_root_to_path()
 from Detection.Models import Darknet  # noqa: E402
@@ -27,8 +35,8 @@ def build_model(cfg, device):
 
 
 def main():
-    cfg = config.DETECTOR
-    out_dir = config.ensure_output_dir()
+    cfg = config.OLD_DETECTOR
+    out_dir = config.ensure_output_dir("old")
     device = config.DEVICE
 
     print(f"[detector] loading {cfg['weight_file']}")
@@ -42,13 +50,14 @@ def main():
     output_names = ["detections"]
 
     print("[detector] exporting to ONNX")
-    export_onnx(
+    opset = export_onnx(
         model,
         (dummy,),
         onnx_path,
         input_names,
         output_names,
-        opset=config.OPSET,
+        opset=12,
+        legacy=True,
         # Batch is fixed at 1 (one frame at a time); spatial size is fixed.
         dynamic_axes={"detections": {1: "num_boxes"}},
     )
@@ -100,7 +109,7 @@ def main():
                 "rescale": "undo ResizePadding to original frame coords",
                 "expand_bb": 10,
             },
-            "opset": config.OPSET,
+            "opset": opset,
         },
     )
     print("[detector] done.\n")

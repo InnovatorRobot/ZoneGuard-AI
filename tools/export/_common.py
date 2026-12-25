@@ -19,7 +19,7 @@ import torch
 
 def add_repo_root_to_path():
     """Make the source PyTorch repo importable (Detection, SPPE, Actionsrecognition)."""
-    import tools.export.config as config
+    from tools.export import config
 
     repo_root = config.SOURCE_REPO
     if repo_root not in sys.path:
@@ -32,11 +32,20 @@ def _to_numpy(t):
 
 
 def export_onnx(
-    model, dummy_inputs, output_path, input_names, output_names, opset=12, dynamic_axes=None
+    model,
+    dummy_inputs,
+    output_path,
+    input_names,
+    output_names,
+    opset=18,
+    dynamic_axes=None,
+    legacy=False,
 ):
     """Trace `model` with `dummy_inputs` and write an ONNX graph.
 
-    `dummy_inputs` must be a tuple matching the model's forward signature.
+    `dummy_inputs` must be a tuple matching the model's forward signature. The
+    weights are stored in the same file. Returns the opset of the written graph.
+    `legacy` uses the older exporter of PyTorch, for models the new one cannot read.
     """
     model.eval()
     os.makedirs(os.path.dirname(output_path), exist_ok=True)
@@ -50,6 +59,8 @@ def export_onnx(
             opset_version=opset,
             dynamic_axes=dynamic_axes or {},
             do_constant_folding=True,
+            dynamo=not legacy,
+            external_data=False,
         )
     # Newer onnx exporters emit IR v10; pin to v9 so the bundled ONNX Runtime
     # (max supported IR 9) can load the graph.
@@ -59,8 +70,14 @@ def export_onnx(
     if onnx_model.ir_version > 9:
         onnx_model.ir_version = 9
         onnx.save(onnx_model, output_path)
-    print(f"  [ok] wrote {output_path}")
-    return output_path
+    # Older exports kept the weights in a second file, which no longer fits.
+    if os.path.exists(output_path + ".data"):
+        os.remove(output_path + ".data")
+
+    # The exporter may pick another opset than requested, so report the real one.
+    written = next(o.version for o in onnx_model.opset_import if o.domain in ("", "ai.onnx"))
+    print(f"  [ok] wrote {output_path} (opset {written})")
+    return written
 
 
 def parity_check(model, dummy_inputs, output_path, input_names, rtol=1e-3, atol=1e-4):

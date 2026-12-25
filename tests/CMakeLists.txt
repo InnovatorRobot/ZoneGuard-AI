@@ -14,6 +14,8 @@ add_executable(core_tests
     fall_filter_test.cpp
     notification_test.cpp
     tracker_test.cpp
+    duplicates_test.cpp
+    detector_test.cpp
     pipeline_test.cpp
 )
 target_compile_definitions(core_tests PRIVATE

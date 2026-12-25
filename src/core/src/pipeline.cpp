@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/duplicates.h"
+
 namespace ZoneGuardAI
 {
 namespace Core
@@ -165,65 +167,6 @@ TrackInput toTrackInput(Detection const& detection, Pose const& pose, float expa
     }
 
     return input;
-}
-
-// Greedy pose-box NMS: collapse overlapping pose-derived measurements (e.g. a
-// real detection and the Kalman-predicted box for the same person) down to one
-// measurement per person, keeping the highest-confidence box. This stands in
-// for the reference pPose_nms.pose_nms and stops duplicate boxes from spawning
-// duplicate tracks.
-std::vector<TrackInput> nmsTrackInputs(std::vector<TrackInput> inputs, float iouThreshold)
-{
-    auto const iou = [](TrackInput const& a, TrackInput const& b) -> float {
-        float const ix1{std::max(a.x1, b.x1)};
-        float const iy1{std::max(a.y1, b.y1)};
-        float const ix2{std::min(a.x2, b.x2)};
-        float const iy2{std::min(a.y2, b.y2)};
-
-        float const interW{std::max(0.0F, ix2 - ix1)};
-        float const interH{std::max(0.0F, iy2 - iy1)};
-        float const intersection{interW * interH};
-
-        float const areaA{std::max(0.0F, a.x2 - a.x1) * std::max(0.0F, a.y2 - a.y1)};
-        float const areaB{std::max(0.0F, b.x2 - b.x1) * std::max(0.0F, b.y2 - b.y1)};
-        float const denominator{areaA + areaB - intersection};
-        return (denominator <= 0.0F) ? 0.0F : intersection / denominator;
-    };
-
-    std::vector<std::size_t> order(inputs.size());
-    for (std::size_t i{0}; i < order.size(); ++i)
-    {
-        order[i] = i;
-    }
-    std::sort(order.begin(), order.end(), [&inputs](std::size_t a, std::size_t b) {
-        return inputs[a].confidence > inputs[b].confidence;
-    });
-
-    std::vector<TrackInput> kept{};
-    kept.reserve(inputs.size());
-    std::vector<char> suppressed(inputs.size(), 0);
-    for (std::size_t oi{0}; oi < order.size(); ++oi)
-    {
-        std::size_t const idx{order[oi]};
-        if (suppressed[idx] != 0)
-        {
-            continue;
-        }
-        kept.push_back(inputs[idx]);
-        TrackInput& keptInput{kept.back()};
-        for (std::size_t oj{oi + 1U}; oj < order.size(); ++oj)
-        {
-            std::size_t const jdx{order[oj]};
-            if (suppressed[jdx] == 0 && iou(inputs[idx], inputs[jdx]) > iouThreshold)
-            {
-                suppressed[jdx] = 1;
-                // A real detection backs this person even when the predicted
-                // box scored higher and is the one we keep.
-                keptInput.predicted = keptInput.predicted && inputs[jdx].predicted;
-            }
-        }
-    }
-    return kept;
 }
 }  // namespace
 
@@ -638,10 +581,8 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         // Advance the Kalman trackers, then append every track's predicted box
         // to the detection list. This keeps each track's
         // pose window filling even on frames the detector missed (so the action
-        // stops being stuck on "pending.."). Any duplicate boxes that overlap a
-        // real detection are collapsed afterwards by pose-level NMS on the
-        // trackInputs (the port's stand-in for the reference pose_nms), which
-        // is what prevents duplicate boxes/tracks for one person.
+        // stops being stuck on "pending.."). removeDuplicatePeople() drops the
+        // ones that repeat a real detection.
         tracker_.predict(elapsedMs);
         for (Track const& track : tracker_.tracks())
         {
@@ -694,13 +635,9 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 trackInputs.push_back(toTrackInput(detections[i], poses[i]));
             }
 
-            // Collapse overlapping pose boxes (a real detection and the
-            // predicted box for the same person, or a detector double-box) into
-            // one measurement per person, mirroring the reference pose_nms.
-            // Without this, duplicate measurements spawn duplicate tracks, the
-            // tracks never survive long enough to buffer 30 poses, and the
-            // action stays stuck on "pending..".
-            trackInputs = nmsTrackInputs(std::move(trackInputs), 0.45F);
+            // Without this, duplicates start new tracks, no track lives long
+            // enough to collect 30 poses and the action stays on "pending..".
+            trackInputs = removeDuplicatePeople(trackInputs);
 
             tracker_.update(trackInputs);
 

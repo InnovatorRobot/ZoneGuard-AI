@@ -32,8 +32,8 @@ def save(folder, name, nodes, inputs, outputs, constants):
     onnx.save(model, os.path.join(DATA_DIR, folder, f"{name}.onnx"))
 
 
-def detector(folder, fail_when_bright=False):
-    """One centred 80x180 box whose confidence is the brightest pixel.
+def detector(folder, fail_when_bright=False, boxes=((192, 192, 80, 180, 1),)):
+    """Boxes (cx, cy, w, h, certainty), by default one, scored by the brightest pixel.
 
     With `fail_when_bright`, a white pixel produces an impossible reshape, so
     inference fails on bright frames and works again on black ones.
@@ -50,15 +50,17 @@ def detector(folder, fail_when_bright=False):
         [
             helper.make_node("ReduceMax", ["image"], ["peak"], keepdims=0),
             *shape_nodes,
-            helper.make_node("Reshape", ["peak", "shape"], ["obj"]),
+            helper.make_node("Reshape", ["peak", "shape"], ["scalar"]),
+            helper.make_node("Mul", ["scalar", "certainty"], ["obj"]),
             helper.make_node("Concat", ["box", "obj", "one"], ["detections"], axis=2),
         ],
         [info("image", [1, 3, 384, 384])],
-        [info("detections", [1, 1, 6])],
+        [info("detections", [1, len(boxes), 6])],
         [
             const("one_by_one", np.int64([1, 1, 1])),
-            const("box", np.float32([[[192, 192, 80, 180]]])),
-            const("one", np.float32([[[1]]])),
+            const("box", np.float32([[box[:4] for box in boxes]])),
+            const("certainty", np.float32([[box[4:] for box in boxes]])),
+            const("one", np.ones((1, len(boxes), 1), np.float32)),
         ],
     )
 
@@ -123,6 +125,18 @@ def main():
     detector("pose_only")
     pose("pose_only", 0.95)
     action("pose_only")
+    # Two people side by side, each found twice.
+    detector(
+        "two_people",
+        boxes=[
+            (170, 192, 80, 180, 1),
+            (176, 194, 80, 180, 0.8),
+            (214, 192, 80, 180, 0.9),
+            (208, 190, 80, 180, 0.7),
+        ],
+    )
+    pose("two_people", 0.40)
+    action("two_people")
     # Loads, but the action model rejects every input.
     detector("failing_action")
     pose("failing_action", 0.40)

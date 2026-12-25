@@ -18,8 +18,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from _common import add_repo_root_to_path, export_onnx, parity_check, write_manifest
-import config
+from tools.export import config
+from tools.export._common import (
+    add_repo_root_to_path,
+    export_onnx,
+    parity_check,
+    write_manifest,
+)
 
 add_repo_root_to_path()
 from Actionsrecognition.Models import (  # noqa: E402
@@ -97,7 +102,7 @@ def main():
     output_names = ["scores"]
 
     print("[action] exporting to ONNX")
-    export_onnx(
+    opset = export_onnx(
         model,
         (pts, mot),
         onnx_path,
@@ -157,7 +162,7 @@ def main():
                     "points = (x, y, score); motion = delta of (x, y) between frames",
                 ],
             },
-            "opset": config.OPSET,
+            "opset": opset,
         },
     )
     print("[action] done.\n")

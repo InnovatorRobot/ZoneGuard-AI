@@ -65,6 +65,7 @@ add_library(zoneguard_core STATIC
     src/core/pose_estimator.h
     src/core/kalman_filter.h
     src/core/tracker.h
+    src/core/duplicates.h
     src/core/action_recognizer.h
     src/core/fall_filter.h
     src/core/zone.h
@@ -74,6 +75,7 @@ add_library(zoneguard_core STATIC
     src/core/src/pose_estimator.cpp
     src/core/src/kalman_filter.cpp
     src/core/src/tracker.cpp
+    src/core/src/duplicates.cpp
     src/core/src/action_recognizer.cpp
     src/core/src/fall_filter.cpp
     src/core/src/zone.cpp
