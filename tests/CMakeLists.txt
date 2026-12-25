@@ -16,6 +16,7 @@ add_executable(core_tests
     tracker_test.cpp
     duplicates_test.cpp
     detector_test.cpp
+    manifest_test.cpp
     box_motion_test.cpp
     pairing_test.cpp
     pose_estimator_test.cpp
@@ -24,6 +25,7 @@ add_executable(core_tests
 )
 target_compile_definitions(core_tests PRIVATE
     ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    ZONEGUARD_MANIFESTS="${CMAKE_SOURCE_DIR}/models/onnx"
 )
 target_link_libraries(core_tests PRIVATE zoneguard_core GTest::gtest_main)
 

@@ -126,7 +126,7 @@ def main():
             "task": "action_recognition",
             "onnx_file": f"{cfg['name']}.onnx",
             "class_names": cfg["class_names"],
-            "fall_classes": ["Fall Down", "Lying Down"],
+            "fall_classes": cfg["fall_classes"],
             "inputs": [
                 {
                     "name": "points",

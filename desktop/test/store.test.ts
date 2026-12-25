@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Store } from '../src/main/store';
 import { coverageOf, describeSource, modeOf } from '../src/shared/status';
-import type { Alert, EngineCommand, EngineMessage, Phase, Zone } from '../src/shared/types';
+import type { Alert, EngineCommand, EngineMessage, ModelProblem, Phase, Zone } from '../src/shared/types';
 
 let commands: EngineCommand[];
 let alarms: [Alert, boolean][];
@@ -29,7 +29,8 @@ const CAMERA = 'rtsp://user:secret@cam/1';
 const SHOWN = 'rtsp://***@cam/1';
 
 const send = (message: EngineMessage) => store.onEngineMessage(message);
-const ready = (missingModels: string[] = []) => send({ type: 'ready', protocol: 1, missingModels });
+const ready = (modelProblems: ModelProblem[] = []) =>
+  send({ type: 'ready', protocol: 2, modelProblems });
 const phase = (value: Phase, more: { error?: string; ended?: boolean; zones?: Zone[] } = {}) =>
   send({
     type: 'state',
@@ -165,7 +166,7 @@ test('a new zone never gets the number of an old one', () => {
 });
 
 test('missing models say that nobody is monitored', () => {
-  ready(['pose.onnx']);
+  ready([{ path: 'pose.onnx', reason: '' }]);
   phase('stopped');
   expect(modeOf(store.state)).toBe('lost');
 });

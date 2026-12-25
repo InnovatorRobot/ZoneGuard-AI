@@ -91,8 +91,23 @@ def pose(folder, bias):
     )
 
 
-def action(folder, time_steps=30, label=6):
-    """Always the same label, by default "Fall Down". A wrong `time_steps` makes inference fail at run time."""
+def action(folder, label=6, fail=False):
+    """Always the same label, by default "Fall Down".
+
+    With `fail`, an impossible reshape makes every inference fail. The size is only
+    known while the model runs, so loading works.
+    """
+    result, extra = [helper.make_node("Add", ["nothing", "fall"], ["scores"])], []
+    if fail:
+        extra = [const("one", np.int64([1])), const("two", np.float32([2]))]
+        result = [
+            helper.make_node("Reshape", ["nothing", "one"], ["single"]),
+            helper.make_node("Add", ["single", "two"], ["size"]),
+            helper.make_node("Cast", ["size"], ["shape"], to=TensorProto.INT64),
+            helper.make_node("Reshape", ["single", "shape"], ["impossible"]),
+            helper.make_node("ReduceSum", ["impossible"], ["never"], keepdims=0),
+            helper.make_node("Add", ["never", "fall"], ["scores"]),
+        ]
     save(
         folder,
         "action",
@@ -101,13 +116,14 @@ def action(folder, time_steps=30, label=6):
             helper.make_node("ReduceSum", ["motion"], ["b"], keepdims=0),
             helper.make_node("Add", ["a", "b"], ["sum"]),
             helper.make_node("Mul", ["sum", "zero"], ["nothing"]),
-            helper.make_node("Add", ["nothing", "fall"], ["scores"]),
+            *result,
         ],
-        [info("points", [1, 3, time_steps, 14]), info("motion", [1, 2, time_steps - 1, 14])],
+        [info("points", [1, 3, 30, 14]), info("motion", [1, 2, 29, 14])],
         [info("scores", [1, 7])],
         [
             const("zero", np.float32(0)),
             const("fall", np.float32([[0.9 if i == label else 0 for i in range(7)]])),
+            *extra,
         ],
     )
 
@@ -164,7 +180,7 @@ def main():
     # Loads, but the action model rejects every input.
     detector("failing_action")
     pose("failing_action", 0.40)
-    action("failing_action", time_steps=20)
+    action("failing_action", fail=True)
     # Loads, but the detector fails on bright frames.
     detector("failing_detector", fail_when_bright=True)
     pose("failing_detector", 0.40)

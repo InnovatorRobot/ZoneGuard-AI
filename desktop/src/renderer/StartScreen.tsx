@@ -36,11 +36,11 @@ export function StartScreen({ state }: { state: AppState }) {
 
   const cameraWrong = kind === 'camera' && !/^\d*$/.test(text.trim());
   const ready =
-    state.engine === 'ready' && state.missingModels.length === 0 && !!text.trim() && !cameraWrong;
+    state.engine === 'ready' && state.modelProblems.length === 0 && !!text.trim() && !cameraWrong;
   const start = () => {
     if (ready) api.send('start', text);
   };
-  const missing = state.missingModels.length > 0;
+  const noModels = state.modelProblems.length > 0;
 
   return (
     <form
@@ -89,17 +89,20 @@ export function StartScreen({ state }: { state: AppState }) {
         disabled={!ready}
         onClick={start}
       />
-      {missing && (
+      {noModels && (
         <div className="notice bad" role="alert">
           <TriangleAlert size={18} aria-hidden />
           <div>
             <strong>Fall detection needs its models</strong>
             <p>
-              Put these files in the models folder. Then open ZoneGuard again.
+              Put the right files in the models folder. Then open ZoneGuard again.
             </p>
             <ul>
-              {state.missingModels.map((path) => (
-                <li key={path}>{path}</li>
+              {state.modelProblems.map(({ path, reason }) => (
+                <li key={path}>
+                  {path}
+                  <span>{reason || 'The file is missing'}</span>
+                </li>
               ))}
             </ul>
             <Button
@@ -111,13 +114,13 @@ export function StartScreen({ state }: { state: AppState }) {
           </div>
         </div>
       )}
-      {!missing && notMonitoringReason(state) && (
+      {!noModels && notMonitoringReason(state) && (
         <div className="notice bad" role="alert">
           <TriangleAlert size={18} aria-hidden />
           <p>{notMonitoringReason(state)}</p>
         </div>
       )}
-      {!missing && state.startError && (
+      {!noModels && state.startError && (
         <div className="notice bad" role="alert">
           <TriangleAlert size={18} aria-hidden />
           <p>{state.startError}</p>

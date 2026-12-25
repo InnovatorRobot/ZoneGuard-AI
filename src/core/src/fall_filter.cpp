@@ -31,9 +31,9 @@ bool FallFilter::confirmsFall(History const& history, FallSettings const& settin
     std::int32_t count{0};
     for (Vote const& vote : history.votes)
     {
-        fallMs += (vote.label == Label::Fall) ? vote.durationMs : 0.0;
-        lyingMs += (vote.label == Label::Lying) ? vote.durationMs : 0.0;
-        count += (vote.label != Label::Other) ? 1 : 0;
+        fallMs += (vote.kind == ActionKind::Fall) ? vote.durationMs : 0.0;
+        lyingMs += (vote.kind == ActionKind::Lying) ? vote.durationMs : 0.0;
+        count += (vote.kind != ActionKind::Other) ? 1 : 0;
     }
 
     if (history.status.state == FallState::Fallen && count > 0 &&
@@ -48,12 +48,12 @@ bool FallFilter::confirmsFall(History const& history, FallSettings const& settin
 }
 
 bool FallFilter::isLongLie(History& history,
-                           Label label,
+                           ActionKind kind,
                            double timeMs,
                            double elapsedMs,
                            FallSettings const& settings)
 {
-    if (label != Label::Other)
+    if (kind != ActionKind::Other)
     {
         if (!history.onGround)
         {
@@ -79,6 +79,7 @@ bool FallFilter::isLongLie(History& history,
 }
 
 FallFilter::Status const& FallFilter::update(std::int32_t trackId,
+                                             ActionKind kind,
                                              std::string const& action,
                                              float confidence,
                                              double timeMs,
@@ -92,22 +93,17 @@ FallFilter::Status const& FallFilter::update(std::int32_t trackId,
                                                 : std::max(0.0, timeMs - history.lastMs)};
     history.lastMs = timeMs;
 
-    Label label{Label::Other};
-    if (action == "Fall Down" && confidence >= settings.minFallConfidence)
-    {
-        label = Label::Fall;
-    }
-    else if (action == "Lying Down" && confidence >= settings.minLyingConfidence && !lyingIsNormal)
-    {
-        label = Label::Lying;
-    }
-    if (label != Label::Other)
+    bool const counts{(kind == ActionKind::Fall && confidence >= settings.minFallConfidence) ||
+                      (kind == ActionKind::Lying && confidence >= settings.minLyingConfidence &&
+                       !lyingIsNormal)};
+    kind = counts ? kind : ActionKind::Other;
+    if (counts)
     {
         status.action     = action;
         status.confidence = confidence;
     }
 
-    history.votes.push_back({label, std::min(elapsedMs, kMaxVoteMs)});
+    history.votes.push_back({kind, std::min(elapsedMs, kMaxVoteMs)});
     double totalMs{0.0};
     for (Vote const& vote : history.votes)
     {
@@ -124,7 +120,7 @@ FallFilter::Status const& FallFilter::update(std::int32_t trackId,
     {
         history.onGround = false;
     }
-    bool const longLie{!lyingIsNormal && isLongLie(history, label, timeMs, elapsedMs, settings)};
+    bool const longLie{!lyingIsNormal && isLongLie(history, kind, timeMs, elapsedMs, settings)};
 
     if (confirmsFall(history, settings))
     {
@@ -138,7 +134,7 @@ FallFilter::Status const& FallFilter::update(std::int32_t trackId,
     {
         bool const anyVote{
             std::any_of(history.votes.begin(), history.votes.end(), [](Vote const& vote) {
-                return vote.label != Label::Other;
+                return vote.kind != ActionKind::Other;
             })};
         status.state = anyVote ? FallState::Suspected : FallState::Normal;
     }

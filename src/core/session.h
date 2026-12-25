@@ -6,6 +6,8 @@
 
 #include <onnxruntime_cxx_api.h>
 
+#include "core/manifest.h"
+
 namespace ZoneGuardAI
 {
 namespace Core
@@ -20,6 +22,15 @@ namespace Core
 std::unique_ptr<Ort::Session> openSession(Ort::Env const& env,
                                           std::string const& onnxPath,
                                           Ort::SessionOptions const& cpuOptions);
+
+/**
+ * Opens a model and checks it against its description. Throws a ModelError with
+ * the reason, in words for the user, when the model cannot be used.
+ */
+std::unique_ptr<Ort::Session> openModel(Ort::Env const& env,
+                                        std::string const& onnxPath,
+                                        Ort::SessionOptions const& cpuOptions,
+                                        Manifest const& manifest);
 
 }  // namespace Core
 }  // namespace ZoneGuardAI

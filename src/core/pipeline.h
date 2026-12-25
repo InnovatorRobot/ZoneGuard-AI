@@ -63,11 +63,17 @@ class Pipeline
     Pipeline(Pipeline const&)            = delete;
     Pipeline& operator=(Pipeline const&) = delete;
 
-    /** Load models. `modelsDir` holds detector.onnx etc. Safe before start(). */
+    /** Load models. `modelsDir` holds detector.onnx etc. Only before start(). */
     bool loadModels(std::string const& modelsDir);
 
-    /** Paths of the required models that failed to load in the last loadModels(). */
-    std::vector<std::string> const& missingModels() const { return missing_models_; }
+    struct ModelProblem
+    {
+        std::string path{};
+        std::string reason{};  // empty when the file is missing
+    };
+
+    /** The models that could not be used in the last loadModels(). */
+    std::vector<ModelProblem> const& modelProblems() const { return model_problems_; }
 
     void start();
     void stop();
@@ -165,17 +171,11 @@ class Pipeline
     bool detector_loaded_{false};
     PoseEstimator pose_estimator_;
     bool pose_loaded_{false};
-    // Remembers as many poses as the action model needs.
-    static Tracker makeTracker()
-    {
-        TrackerSettings settings{};
-        settings.historyMs = 30 * ActionRecognizer::kPoseIntervalMs;
-        return Tracker{settings};
-    }
-    Tracker tracker_{makeTracker()};
     ActionRecognizer action_recognizer_;
+    Tracker makeTracker() const;
+    Tracker tracker_{};
     bool action_loaded_{false};
-    std::vector<std::string> missing_models_{};
+    std::vector<ModelProblem> model_problems_{};
 
     // Worker-thread only: consecutive failed frames and the reported state.
     std::int32_t failed_frames_{0};

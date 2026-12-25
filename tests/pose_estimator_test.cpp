@@ -14,7 +14,7 @@ using ZoneGuardAI::Core::PoseEstimator;
 TEST(PoseEstimator, JointsAreMappedBackToTheWholePicture)
 {
     PoseEstimator estimator{};
-    ASSERT_TRUE(estimator.load(std::string{ZONEGUARD_TEST_DATA} + "/clean/pose.onnx"));
+    ASSERT_NO_THROW(estimator.load(std::string{ZONEGUARD_TEST_DATA} + "/clean/pose.onnx"));
 
     Detection person{};
     person.x1 = 300.0F;
@@ -40,7 +40,7 @@ TEST(PoseEstimator, JointsAreMappedBackToTheWholePicture)
 TEST(PoseEstimator, NobodyMeansNoPoses)
 {
     PoseEstimator estimator{};
-    ASSERT_TRUE(estimator.load(std::string{ZONEGUARD_TEST_DATA} + "/clean/pose.onnx"));
+    ASSERT_NO_THROW(estimator.load(std::string{ZONEGUARD_TEST_DATA} + "/clean/pose.onnx"));
     EXPECT_TRUE(estimator.estimate(cv::Mat(480, 640, CV_8UC3), {}).empty());
     EXPECT_FALSE(estimator.lastRunFailed());
 }

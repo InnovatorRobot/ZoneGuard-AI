@@ -379,14 +379,15 @@ function run(): void {
     exportAlerts: () => void exportAlerts(),
     testAlert: () => store.testAlert(),
     openModels: () => {
-      const [missing] = store.state.missingModels;
-      if (!missing) return;
+      const [problem] = store.state.modelProblems;
+      if (!problem) return;
+      const folder = dirname(problem.path);
       try {
-        mkdirSync(dirname(missing), { recursive: true });
+        mkdirSync(folder, { recursive: true });
       } catch (error) {
         console.error(error); // openPath then has nothing to open
       }
-      void shell.openPath(dirname(missing));
+      void shell.openPath(folder);
     },
     openMini: showMini,
     closeMini: showMain,

@@ -36,7 +36,11 @@ class PoseEstimator
     PoseEstimator(PoseEstimator const&)            = delete;
     PoseEstimator& operator=(PoseEstimator const&) = delete;
 
-    bool load(std::string const& onnxPath);
+    /**
+     * Load an ONNX model with the sizes and limits of its manifest. Throws a
+     * ModelError when it cannot be used; then no model is loaded.
+     */
+    void load(std::string const& onnxPath);
     bool isLoaded() const { return session_ != nullptr; }
 
     /** Returns one pose per detection (empty pose when decode is unavailable). */
@@ -44,12 +48,6 @@ class PoseEstimator
 
     /** True when the last call failed inside the model (not just "found nobody"). */
     bool lastRunFailed() const { return last_run_failed_; }
-
-    void setInputShape(std::int32_t inputHeight, std::int32_t inputWidth)
-    {
-        input_height_ = inputHeight;
-        input_width_  = inputWidth;
-    }
 
  private:
     struct CropRegion
@@ -86,9 +84,10 @@ class PoseEstimator
     std::string input_name_;
     std::string output_name_;
 
-    std::int32_t input_height_{224};
-    std::int32_t input_width_{160};
-    std::vector<std::int32_t> keep_channels_{0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+    // From the manifest.
+    std::int32_t input_height_{0};
+    std::int32_t input_width_{0};
+    std::vector<std::int32_t> keep_channels_{};
 };
 
 }  // namespace Core

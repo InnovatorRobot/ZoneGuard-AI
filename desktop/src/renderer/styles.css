@@ -692,6 +692,11 @@ input::placeholder {
   margin-top: 6px;
 }
 
+.notice li span {
+  display: block;
+  color: var(--text2);
+}
+
 .notice .button {
   margin-top: 12px;
   color: var(--text);
@@ -885,12 +890,10 @@ input::placeholder {
 
 .start {
   display: flex;
-  width: 400px;
   height: 100%;
   flex-direction: column;
   justify-content: safe center;
-  margin: 0 auto;
-  padding: 16px 4px;
+  padding: 16px max(4px, calc(50% - 196px));
   overflow: auto;
 }
 

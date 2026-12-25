@@ -1,8 +1,7 @@
 """Central configuration for ONNX export.
 
 Change values here when you swap a model. Every script reads from this file. The
-C++ app only needs the `.onnx` files, but it does not read the manifests yet: when
-you change sizes, limits or class names here, change them in `src/core` too.
+sizes, limits and class names are written to the manifests, which the app reads.
 
 This project (ZoneGuard-AI) only *reads* the original PyTorch repo. Set
 `SOURCE_REPO` to where the `Human-Falling-Detect-Tracks` checkout lives (its
@@ -117,6 +116,9 @@ ACTION = {
         "Sit down",
         "Fall Down",
     ],
+    # What an alert is raised for: first the class for falling, then those for lying
+    # on the ground.
+    "fall_classes": ["Fall Down", "Lying Down"],
     "num_nodes": 14,  # 13 body joints + neck
     "time_steps": 30,  # frames buffered per track before prediction
     # NOTE: the motion stream is the per-frame delta of (x, y), so its time

@@ -11,8 +11,8 @@ export type Mode = 'alarm' | 'lost' | 'slow' | 'zonesOff' | 'monitoring' | 'conn
 export function notMonitoringReason(state: AppState): string {
   if (state.engine === 'failed') return 'The detection program cannot be started.';
   if (state.engine === 'restarting') return 'The detection stopped. Starting it again…';
-  if (state.engine === 'ready' && state.missingModels.length > 0)
-    return 'The detection models are missing.';
+  if (state.engine === 'ready' && state.modelProblems.length > 0)
+    return 'The detection models are missing or do not fit.';
   if (state.phase !== 'running') return '';
   if (state.cameraLost) return 'Camera connection lost. Reconnecting…';
   if (state.stalled) return 'No pictures are arriving.';

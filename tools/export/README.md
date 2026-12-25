@@ -69,8 +69,13 @@ Every export compares PyTorch with ONNX Runtime 1.17, the version the app uses.
 
 1. Change `config.py` and, for another architecture, the matching `export_*.py`.
 2. Export and verify again.
-3. The app **does not read the manifests yet** (issue #22). If sizes, limits or class
-   names changed, change them in `src/core` too.
+3. Copy each `.onnx` file **together with its `*.manifest.json`** to the models folder
+   of the app. The app takes sizes, limits and class names from the manifest and
+   compares it with the model. When they do not fit, it says why and does not start.
+
+`fall_classes` in `config.py` says which classes raise an alert: first the one for
+falling, then those for lying on the ground. A model without a manifest is checked
+against the manifest in `models/onnx/` from when the app was built.
 
 ## Good to know
 

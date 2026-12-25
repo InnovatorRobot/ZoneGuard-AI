@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <iostream>
 #include <limits>
+#include <utility>
 
 #include "core/session.h"
 
@@ -15,8 +16,6 @@ namespace Core
 namespace
 {
 constexpr float kScaleEpsilon{1e-6F};
-
-std::string const kEmptyName{};
 }  // namespace
 
 ActionRecognizer::ActionRecognizer() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-action")
@@ -35,46 +34,61 @@ ActionRecognizer::ActionRecognizer() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguar
 
 ActionRecognizer::~ActionRecognizer() = default;
 
-bool ActionRecognizer::load(std::string const& onnxPath)
+void ActionRecognizer::load(std::string const& onnxPath)
 {
-    try
-    {
-        session_ = openSession(env_, onnxPath, session_options_);
+    session_.reset();
+    Manifest const manifest{onnxPath};
+    auto session = openModel(env_, onnxPath, session_options_, manifest);
 
-        std::size_t const inputCount{session_->GetInputCount()};
-        if (inputCount < 2U)
+    auto const joints = static_cast<std::int64_t>(kJointsPerPose);
+    Manifest::Shape const points{manifest.inputShape(0)};
+    if (!sameShape(points, {1, 3, -1, joints}) || points[2] < 2)
+    {
+        manifest.fail("must describe poses of " + std::to_string(joints) +
+                      " joints as first input, not " + describe(points));
+    }
+    Manifest::Shape const motion{manifest.inputShape(1)};
+    if (!sameShape(motion, {1, 2, points[2] - 1, joints}))
+    {
+        manifest.fail("must describe the movement between the poses as second input, not " +
+                      describe(motion));
+    }
+
+    std::vector<std::string> names{manifest.texts("class_names")};
+    Manifest::Shape const output{manifest.outputShape(0)};
+    if (!sameShape(output, {1, static_cast<std::int64_t>(names.size())}))
+    {
+        manifest.fail("has " + std::to_string(names.size()) +
+                      " class names, but the model has the output " + describe(output));
+    }
+    // The first fall class means falling, the others lying on the ground.
+    std::vector<ActionKind> kinds(names.size(), ActionKind::Other);
+    ActionKind kind{ActionKind::Fall};
+    for (std::string const& fallClass : manifest.texts("fall_classes"))
+    {
+        auto const found = std::find(names.begin(), names.end(), fallClass);
+        if (found == names.end())
         {
-            std::cerr << "[ActionRecognizer] Expected two inputs (points, motion), got "
-                      << inputCount << std::endl;
-            session_.reset();
-            return false;
+            manifest.fail("has the fall class \"" + fallClass + "\", which is not a class name");
         }
-
-        Ort::AllocatorWithDefaultOptions allocator{};
-        auto pointsName    = session_->GetInputNameAllocated(0, allocator);
-        auto motionName    = session_->GetInputNameAllocated(1, allocator);
-        auto outputName    = session_->GetOutputNameAllocated(0, allocator);
-        points_input_name_ = pointsName.get();
-        motion_input_name_ = motionName.get();
-        output_name_       = outputName.get();
+        kinds[static_cast<std::size_t>(found - names.begin())] = kind;
+        kind = ActionKind::Lying;
     }
-    catch (Ort::Exception const& error)
+    if (kind == ActionKind::Fall)
     {
-        std::cerr << "[ActionRecognizer] Failed to load '" << onnxPath << "': " << error.what()
-                  << std::endl;
-        session_.reset();
-        return false;
+        manifest.fail("needs at least one fall class");
     }
-    return true;
-}
 
-std::string const& ActionRecognizer::className(std::int32_t classIndex) const
-{
-    if (classIndex < 0 || static_cast<std::size_t>(classIndex) >= class_names_.size())
-    {
-        return kEmptyName;
-    }
-    return class_names_[static_cast<std::size_t>(classIndex)];
+    time_steps_  = static_cast<std::int32_t>(points[2]);
+    num_nodes_   = static_cast<std::int32_t>(joints);
+    class_names_ = std::move(names);
+    class_kinds_ = std::move(kinds);
+
+    Ort::AllocatorWithDefaultOptions allocator{};
+    points_input_name_ = session->GetInputNameAllocated(0, allocator).get();
+    motion_input_name_ = session->GetInputNameAllocated(1, allocator).get();
+    output_name_       = session->GetOutputNameAllocated(0, allocator).get();
+    session_           = std::move(session);
 }
 
 ActionRecognizer::Result ActionRecognizer::predict(std::deque<Pose> const& keypointsList,
@@ -218,7 +232,8 @@ ActionRecognizer::Result ActionRecognizer::predict(std::deque<Pose> const& keypo
     {
         classCount = std::max<std::int64_t>(classCount, dim);
     }
-    if (classCount <= 0)
+    // `load` cannot check a model that leaves this size open.
+    if (classCount != static_cast<std::int64_t>(class_names_.size()))
     {
         result.failed = true;
         return result;
@@ -238,7 +253,8 @@ ActionRecognizer::Result ActionRecognizer::predict(std::deque<Pose> const& keypo
 
     result.classIndex = static_cast<std::int32_t>(bestIndex);
     result.confidence = bestScore;
-    result.name       = className(result.classIndex);
+    result.name       = class_names_[static_cast<std::size_t>(bestIndex)];
+    result.kind       = class_kinds_[static_cast<std::size_t>(bestIndex)];
     result.valid      = true;
     return result;
 }

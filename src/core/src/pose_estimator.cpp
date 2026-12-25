@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <utility>
 
 #include "core/session.h"
 
@@ -13,6 +14,11 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
+namespace
+{
+constexpr std::size_t kJointsFromModel{kJointsPerPose - 1U};  // all but the neck
+}  // namespace
+
 PoseEstimator::PoseEstimator() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-pose")
 {
     // 0 lets ONNX Runtime use all available CPU cores for intra-op parallelism.
@@ -28,26 +34,45 @@ PoseEstimator::PoseEstimator() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-pose
 
 PoseEstimator::~PoseEstimator() = default;
 
-bool PoseEstimator::load(std::string const& onnxPath)
+void PoseEstimator::load(std::string const& onnxPath)
 {
-    try
-    {
-        session_ = openSession(env_, onnxPath, session_options_);
+    session_.reset();
+    Manifest const manifest{onnxPath};
+    auto session = openModel(env_, onnxPath, session_options_, manifest);
 
-        Ort::AllocatorWithDefaultOptions allocator{};
-        auto inputName  = session_->GetInputNameAllocated(0, allocator);
-        auto outputName = session_->GetOutputNameAllocated(0, allocator);
-        input_name_     = inputName.get();
-        output_name_    = outputName.get();
-    }
-    catch (Ort::Exception const& error)
+    Manifest::Shape const input{manifest.inputShape(0)};
+    if (!sameShape(input, {-1, 3, -1, -1}) || input[2] < 32 || input[3] < 32)
     {
-        std::cerr << "[PoseEstimator] Failed to load '" << onnxPath << "': " << error.what()
-                  << std::endl;
-        session_.reset();
-        return false;
+        manifest.fail("must describe pictures of people as input, not " + describe(input));
     }
-    return true;
+    Manifest::Shape const output{manifest.outputShape(0)};
+    if (output.size() != 4U || output[1] < 1)
+    {
+        manifest.fail("must describe one map per joint as output, not " + describe(output));
+    }
+    // The joints that the action model knows. The neck is added to them later.
+    std::vector<std::int32_t> const channels{manifest.integers("postprocessing.keep_channels")};
+    if (channels.size() != kJointsFromModel)
+    {
+        manifest.fail("must keep " + std::to_string(kJointsFromModel) + " joints, not " +
+                      std::to_string(channels.size()));
+    }
+    for (std::int32_t const channel : channels)
+    {
+        if (channel < 0 || channel >= output[1])
+        {
+            manifest.fail("keeps joint " + std::to_string(channel) + ", but the model has " +
+                          std::to_string(output[1]));
+        }
+    }
+    input_height_  = static_cast<std::int32_t>(input[2]);
+    input_width_   = static_cast<std::int32_t>(input[3]);
+    keep_channels_ = channels;
+
+    Ort::AllocatorWithDefaultOptions allocator{};
+    input_name_  = session->GetInputNameAllocated(0, allocator).get();
+    output_name_ = session->GetOutputNameAllocated(0, allocator).get();
+    session_     = std::move(session);
 }
 
 bool PoseEstimator::buildInput(cv::Mat const& bgr,
@@ -212,7 +237,7 @@ Pose PoseEstimator::decodeOne(float const* heatmaps,
                               std::int64_t heatmapWidth) const
 {
     Pose pose{};
-    pose.keypoints.reserve(14U);
+    pose.keypoints.reserve(kJointsPerPose);
 
     if (heatmapChannels <= 0 || heatmapHeight <= 0 || heatmapWidth <= 0)
     {

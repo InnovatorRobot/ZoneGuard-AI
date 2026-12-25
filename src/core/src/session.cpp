@@ -35,5 +35,25 @@ std::unique_ptr<Ort::Session> openSession(Ort::Env const& env,
     return std::make_unique<Ort::Session>(env, onnxPath.c_str(), cpuOptions);
 }
 
+std::unique_ptr<Ort::Session> openModel(Ort::Env const& env,
+                                        std::string const& onnxPath,
+                                        Ort::SessionOptions const& cpuOptions,
+                                        Manifest const& manifest)
+{
+    std::unique_ptr<Ort::Session> session{};
+    try
+    {
+        session = openSession(env, onnxPath, cpuOptions);
+    }
+    catch (Ort::Exception const& error)
+    {
+        std::cerr << "[Session] Failed to open '" << onnxPath << "': " << error.what()
+                  << std::endl;
+        throw ModelError{"The file is damaged, incomplete or not a model"};
+    }
+    manifest.check(*session);
+    return session;
+}
+
 }  // namespace Core
 }  // namespace ZoneGuardAI
