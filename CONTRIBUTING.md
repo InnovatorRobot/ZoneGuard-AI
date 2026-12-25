@@ -29,4 +29,6 @@ it, like [docs/detector-thresholds.md](docs/detector-thresholds.md) does.
 
 Don't commit model files, videos of people or camera addresses.
 
-Contributions are published under the [licence of this project](LICENSE).
+Contributions are published under the [licence of this project](LICENSE). If you add a
+library, model, font, picture or code from somewhere else, add it with its licence to
+[THIRD_PARTY.md](THIRD_PARTY.md).
