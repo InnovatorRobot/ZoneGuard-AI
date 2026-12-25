@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppState, Settings as Values, ThemeChoice } from '../shared/types';
 import { api } from './api';
-import { Bell, BellRing, ChevronDown, Monitor, Moon, Sun, Volume2, X } from './icons';
+import { Bell, BellRing, ChevronDown, ImageIcon, Monitor, Moon, Sun, Volume2, X } from './icons';
 import { Button, type Choice, Choices, IconButton, NumberField, Switch } from './ui';
 
 const THEMES: Choice<ThemeChoice>[] = [
@@ -26,7 +26,7 @@ function useSpeaker(): boolean {
 }
 
 export function Settings({ state, onClose }: { state: AppState; onClose: () => void }) {
-  const { settings } = state;
+  const { settings, history } = state;
   const [advanced, setAdvanced] = useState(false);
   const speaker = useSpeaker();
   const set = (part: Partial<Values>) => api.send('setSettings', part);
@@ -127,6 +127,31 @@ export function Settings({ state, onClose }: { state: AppState; onClose: () => v
           />
         </div>
       )}
+      <hr />
+      <span className="label">Alert history</span>
+      <div className="setting">
+        <ImageIcon size={20} aria-hidden />
+        <span>Save a picture of falls</span>
+        <Switch
+          label="Save a picture of falls"
+          on={history.savePictures}
+          onChange={(savePictures) => api.send('setHistory', { savePictures })}
+        />
+      </div>
+      <p className="hint">
+        {history.savePictures
+          ? 'Pictures stay on this computer. Only use this if the people you film agree.'
+          : 'No new pictures are saved.'}
+      </p>
+      <NumberField
+        label="Days to keep alerts"
+        unit=""
+        value={history.keepDays}
+        min={1}
+        max={365}
+        step={1}
+        onChange={(keepDays) => api.send('setHistory', { keepDays })}
+      />
       <hr />
       <span className="label">Theme</span>
       <Choices

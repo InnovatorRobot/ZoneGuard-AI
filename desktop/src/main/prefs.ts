@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { ThemeChoice } from '../shared/types';
+import type { HistoryChoice, ThemeChoice } from '../shared/types';
 
 export interface Bounds {
   x: number;
@@ -9,15 +9,28 @@ export interface Bounds {
   height: number;
 }
 
-/** How the windows look. Zones and settings are saved by the engine. */
+/** What only this app needs. Zones and settings are saved by the engine. */
 export interface Prefs {
   theme: ThemeChoice;
+  history: HistoryChoice;
   main?: Bounds;
   mini?: Bounds;
 }
 
 export const isTheme = (value: unknown): value is ThemeChoice =>
   value === 'auto' || value === 'dark' || value === 'light';
+
+export const MAX_KEEP_DAYS = 365;
+
+/** Pictures of people are only saved after somebody has chosen it. */
+export function historyFrom(value: unknown): HistoryChoice {
+  const saved = value as Partial<HistoryChoice> | undefined;
+  const days = saved?.keepDays;
+  return {
+    savePictures: saved?.savePictures === true,
+    keepDays: Number.isInteger(days) ? Math.max(1, Math.min(MAX_KEEP_DAYS, days!)) : 30,
+  };
+}
 
 function boundsFrom(value: unknown): Bounds | undefined {
   const bounds = value as Bounds | undefined;
@@ -31,11 +44,12 @@ export function loadPrefs(path: string): Prefs {
     const [main, mini] = [boundsFrom(saved.main), boundsFrom(saved.mini)];
     return {
       theme: isTheme(saved.theme) ? saved.theme : 'auto',
+      history: historyFrom(saved.history),
       ...(main && { main }),
       ...(mini && { mini }),
     };
   } catch {
-    return { theme: 'auto' }; // the first start, or a damaged file
+    return { theme: 'auto', history: historyFrom(undefined) }; // the first start, or a damaged file
   }
 }
 
@@ -45,6 +59,6 @@ export function savePrefs(path: string, prefs: Prefs): void {
     writeFileSync(`${path}.tmp`, JSON.stringify(prefs, null, 2));
     renameSync(`${path}.tmp`, path);
   } catch {
-    // Only the look is lost, which is not worth a message.
+    // Only a few choices are lost, which is not worth a message.
   }
 }

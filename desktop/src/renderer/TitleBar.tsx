@@ -24,6 +24,21 @@ import { Button, IconButton } from './ui';
 export const clock = (time: number) =>
   new Date(time).toLocaleTimeString('en-GB', { hour12: false });
 
+/** 'Today', 'Yesterday' or the date. */
+export function dayOf(time: number): string {
+  const day = new Date(time).toDateString();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === new Date().toDateString()) return 'Today';
+  if (day === yesterday.toDateString()) return 'Yesterday';
+  return new Date(time).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+const moment = (time: number) => {
+  const day = dayOf(time);
+  return day === 'Today' ? clock(time) : `${day} ${clock(time)}`;
+};
+
 function Message(props: { icon: LucideIcon; title: string; detail: string }) {
   const { icon: Icon } = props;
   return (
@@ -42,7 +57,7 @@ function alarmDetail(open: Alert[], state: AppState, mini: boolean): string {
   if (mini) return newest.detail.split(', Person')[0]!;
   const more = open.length > 1 ? `, and ${open.length - 1} more` : '';
   const reason = notMonitoringReason(state);
-  return `${newest.detail}, ${clock(newest.time)}${more}${reason ? `. Not monitoring: ${reason}` : ''}`;
+  return `${newest.detail}, ${moment(newest.time)}${more}${reason ? `. Not monitoring: ${reason}` : ''}`;
 }
 
 function summary(state: AppState): string {

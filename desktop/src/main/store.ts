@@ -1,7 +1,8 @@
 import { describeSource } from '../shared/status';
-import type { Alert, AppState, EngineCommand, EngineMessage, ThemeChoice } from '../shared/types';
+import type { Alert, AppState, EngineCommand, EngineMessage, HistoryChoice, ThemeChoice } from '../shared/types';
 
-const MAX_ALERTS = 200;
+const MAX_ALERTS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** Nobody watched for this long raises an alert, like a camera that is offline. */
 const DOWN_ALERT_MS = 30_000;
 /** A restart only counts once it has worked for a while, not between two crashes. */
@@ -19,12 +20,16 @@ export interface StoreEvents {
   command(command: EngineCommand): void;
   /** Play the alarm and show a notification, as far as switched on. */
   alerted(alert: Alert, repeated: boolean): void;
+  /** Save the current picture if that is wanted. True when it was saved. */
+  takePicture(alert: Alert): boolean;
 }
 
 /** The state of the app. Windows only show it, so all of them agree. */
 export class Store {
   state: AppState;
-  private nextAlertId = 1;
+  private nextAlertId: number;
+  /** Alerts below this number are from before the app was started. */
+  private readonly firstNewId: number;
   /** Zones keep their number for good, so old alerts never mean a new zone. */
   private nextZoneId = 1;
   /** With its password, to start again after a crash. Never sent to a window. */
@@ -37,8 +42,13 @@ export class Store {
   constructor(
     theme: ThemeChoice,
     notifications: boolean,
+    history: HistoryChoice,
+    alerts: Alert[],
     private readonly events: StoreEvents,
   ) {
+    // From the time, so a number is not used again even if the history was lost.
+    this.firstNewId = alerts.reduce((next, { id }) => Math.max(next, id + 1), Date.now());
+    this.nextAlertId = this.firstNewId;
     this.state = {
       engine: 'starting',
       missingModels: [],
@@ -64,7 +74,9 @@ export class Store {
       slowFps: 0,
       settingsProblem: '',
       saveProblem: '',
-      alerts: [],
+      alerts,
+      history,
+      historyProblem: '',
       notifications,
       theme,
     };
@@ -128,7 +140,10 @@ export class Store {
           this.addAlert('offline', describeSource(this.state.source));
         } else {
           const place = message.zoneId === 0 ? 'Full picture' : message.zone;
-          this.addAlert(message.kind, `${place}, Person ${message.person}`, message.zoneId);
+          this.addAlert(message.kind, `${place}, Person ${message.person}`, {
+            zoneId: message.zoneId,
+            ...(message.score === undefined ? {} : { score: message.score }),
+          });
         }
         break;
       case 'alive':
@@ -159,24 +174,30 @@ export class Store {
     this.downTimer = undefined;
   }
 
-  private addAlert(kind: Alert['kind'], detail: string, zoneId?: number): void {
+  private addAlert(kind: Alert['kind'], detail: string, more: Partial<Alert> = {}): void {
     // The engine repeats an alert while somebody stays on the ground. That sounds
     // the alarm again, but one entry with the time of the fall is enough.
     const open = this.state.alerts.find(
-      (item) => item.status === 'open' && item.kind === kind && item.detail === detail,
+      (item) =>
+        item.id >= this.firstNewId && // yesterday's Person 1 was somebody else
+        item.status === 'open' &&
+        item.kind === kind &&
+        item.detail === detail,
     );
     if (open) {
       this.events.alerted(open, true);
       return;
     }
+    const aboutPerson = kind === 'fall' || kind === 'ground';
     const alert: Alert = {
       id: this.nextAlertId++,
       kind,
       title: TITLES[kind],
       detail,
       time: Date.now(),
-      ...(zoneId === undefined ? {} : { zoneId }),
-      status: kind === 'fall' || kind === 'ground' ? 'open' : 'info',
+      ...(kind === 'test' ? {} : { source: describeSource(this.state.source) }),
+      ...more,
+      status: aboutPerson ? 'open' : 'info',
     };
     // Open alerts are never dropped, however many there are.
     const older = this.state.alerts.filter(
@@ -184,6 +205,14 @@ export class Store {
     );
     this.set({ alerts: [alert, ...older] });
     this.events.alerted(alert, false);
+    // Last, so that nothing about the picture can delay the alarm.
+    if (aboutPerson && this.events.takePicture(alert)) this.change(alert.id, { picture: true });
+  }
+
+  private change(id: number, part: Partial<Alert>): void {
+    this.set({
+      alerts: this.state.alerts.map((alert) => (alert.id === id ? { ...alert, ...part } : alert)),
+    });
   }
 
   // --- What the windows ask for ---
@@ -228,8 +257,31 @@ export class Store {
     });
   }
 
-  clearAlerts(): void {
+  /** Also acknowledges it, because somebody must have looked. */
+  markFalseAlarm(id: number, falseAlarm: boolean): void {
+    const alert = this.state.alerts.find((item) => item.id === id);
+    if (alert && alert.status !== 'info') this.change(id, { status: 'acknowledged', falseAlarm });
+  }
+
+  /** Alerts that nobody has acknowledged always stay. */
+  deleteAlerts(): void {
     this.set({ alerts: this.state.alerts.filter((alert) => alert.status === 'open') });
+  }
+
+  deleteOldAlerts(): void {
+    const oldest = Date.now() - this.state.history.keepDays * DAY_MS;
+    const alerts = this.state.alerts.filter(
+      (alert) => alert.status === 'open' || alert.time >= oldest,
+    );
+    if (alerts.length < this.state.alerts.length) this.set({ alerts });
+  }
+
+  setHistory(history: HistoryChoice): void {
+    this.set({ history });
+  }
+
+  setHistoryProblem(historyProblem: string): void {
+    if (historyProblem !== this.state.historyProblem) this.set({ historyProblem });
   }
 
   testAlert(): void {

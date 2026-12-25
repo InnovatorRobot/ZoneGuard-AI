@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -19,7 +19,8 @@ import {
 import { type Mode, modeOf, notMonitoringReason } from '../shared/status';
 import type { Alert, AppState, Command } from '../shared/types';
 import { Engine } from './engine';
-import { isTheme, loadPrefs, savePrefs } from './prefs';
+import { History, toCsv } from './history';
+import { historyFrom, isTheme, loadPrefs, savePrefs } from './prefs';
 import { Store } from './store';
 import { createMainWindow, createMiniWindow, FrameFeed } from './windows';
 
@@ -59,32 +60,81 @@ function run(): void {
   const prefs = loadPrefs(prefsPath);
   nativeTheme.themeSource = prefs.theme === 'auto' ? 'system' : prefs.theme;
 
+  const history = new History(join(app.getPath('userData'), 'history'));
+  let savedAlerts = history.load();
+
   let main: BrowserWindow;
   let mini: BrowserWindow | null = null;
   const feeds = new Map<number, FrameFeed>();
   let lastFrame: Parameters<FrameFeed['push']> | null = null;
+  let lastFrameTime = 0;
   let quitting = false;
 
   const windows = () => [main, mini].filter((window) => window && !window.isDestroyed());
-  const store = new Store(prefs.theme, Notification.isSupported(), {
+  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, {
     changed(state) {
       for (const window of windows()) window!.webContents.send('state', state);
       onState(state);
+      saveAlerts(state.alerts);
     },
     command: (command) => engine.send(command),
     alerted: (alert, repeated) => announce(alert, repeated),
+    takePicture(alert) {
+      const recent = lastFrame && Date.now() - lastFrameTime < 5000;
+      return !!recent && prefs.history.savePictures && history.savePicture(alert.id, lastFrame![1]);
+    },
   });
   const engine = new Engine(enginePath(), {
     message: (message) => store.onEngineMessage(message),
     frame(details, jpeg) {
       if (store.state.phase !== 'running') return;
       lastFrame = [details, jpeg];
+      lastFrameTime = Date.now();
       for (const feed of feeds.values()) feed.push(details, jpeg);
     },
     down: (failed) => store.onEngineDown(failed),
   });
 
   // --- Alerts ---
+
+  function saveAlerts(alerts: Alert[]): void {
+    if (alerts === savedAlerts) return;
+    savedAlerts = alerts;
+    history.save(alerts);
+    store.setHistoryProblem(history.problem);
+  }
+
+  function deleteOld(): void {
+    store.deleteOldAlerts();
+    history.deleteLeftovers(Date.now() - prefs.history.keepDays * 24 * 60 * 60 * 1000);
+  }
+
+  async function askToDelete(): Promise<void> {
+    const { response } = await dialog.showMessageBox(main, {
+      type: 'question',
+      message: 'Delete the alert history?',
+      detail: 'This also deletes the saved pictures and cannot be undone. Alerts that are not acknowledged stay.',
+      buttons: ['Delete', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response === 0) store.deleteAlerts();
+  }
+
+  async function exportAlerts(): Promise<void> {
+    const { filePath } = await dialog.showSaveDialog(main, {
+      title: 'Export alerts',
+      defaultPath: join(app.getPath('documents'), 'zoneguard-alerts.csv'),
+      filters: [{ name: 'Table (CSV)', extensions: ['csv'] }],
+    });
+    if (!filePath) return;
+    try {
+      writeFileSync(filePath, toCsv(store.state.alerts));
+    } catch (error) {
+      dialog.showErrorBox('The alerts were not exported', String((error as Error).message));
+    }
+  }
 
   const shown = new Set<Notification>(); // else they are collected and lose their click
   function announce(alert: Alert, repeated: boolean): void {
@@ -281,7 +331,14 @@ function run(): void {
       store.setTheme(theme);
     },
     acknowledge: () => store.acknowledge(),
-    clearAlerts: () => store.clearAlerts(),
+    markFalseAlarm: (id, falseAlarm) => store.markFalseAlarm(id, falseAlarm === true),
+    setHistory: (choice) => {
+      prefs.history = historyFrom({ ...prefs.history, ...choice });
+      savePrefs(prefsPath, prefs);
+      store.setHistory(prefs.history);
+    },
+    deleteAlerts: () => void askToDelete(),
+    exportAlerts: () => void exportAlerts(),
     testAlert: () => store.testAlert(),
     openModels: () => {
       const [missing] = store.state.missingModels;
@@ -316,6 +373,9 @@ function run(): void {
     feed?.done();
   });
   ipcMain.handle('state', (event) => (isOurs(event) ? store.state : null));
+  ipcMain.handle('saved-picture', (event, id: unknown) =>
+    isOurs(event) && Number.isSafeInteger(id) ? history.readPicture(id as number) : null,
+  );
   ipcMain.handle('choose-video', async (event) => {
     if (!isOurs(event)) return null;
     const { filePaths } = await dialog.showOpenDialog(main, {
@@ -330,6 +390,10 @@ function run(): void {
   });
 
   onState(store.state);
+  store.setHistoryProblem(history.problem);
+  deleteOld();
+  // Not at once when the number of days changes: a typing mistake would delete too much.
+  setInterval(deleteOld, 60 * 60 * 1000);
   engine.start();
   if (!existsSync(enginePath())) {
     console.error(`The detection program is missing: ${enginePath()}. Build it first, see README.`);

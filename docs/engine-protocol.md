@@ -45,7 +45,7 @@ pictures; `J` messages always arrive, in order.
 | `state` | `phase` (`stopped`, `connecting`, `running`), `source`, `sourceKey`, `zones`, `error`, `ended` (a video file is finished) |
 | `zones` | `zones` as they are used now, `problem` (why the last change was refused) |
 | `problems` | `model`, `cameraLost`, `stalled` (no picture processed for 10 seconds), `slowFps` (0 if fast enough), `settings`, `save`. Empty, false or 0 means no problem. |
-| `alert` | `kind`: `fall`, `ground` (lying too long) or `offline` (camera lost for 30 seconds). The first two add `person`, `zoneId` and `zone`. |
+| `alert` | `kind`: `fall`, `ground` (lying too long) or `offline` (camera lost for 30 seconds). The first two add `person`, `zoneId`, `zone` and `score` (0 to 1). |
 | `alive` | Sent every second. Without it the engine hangs and should be restarted. |
 | `error` | `message`: a command was not understood. |
 

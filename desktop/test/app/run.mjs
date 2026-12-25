@@ -5,7 +5,7 @@
 //   ZONEGUARD_APP=... node test/app/run.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright-core';
@@ -68,6 +68,10 @@ const text = (value, where = page) => where.getByText(value).first().waitFor();
 const shot = (name, where = page) =>
   where.screenshot({ path: join(output, `${name}.png`), animations: 'disabled' });
 const saved = () => JSON.parse(readFileSync(join(folder, 'settings.json'), 'utf8'));
+const pictures = () => {
+  const path = join(folder, 'user/history/pictures');
+  return existsSync(path) ? readdirSync(path) : [];
+};
 const background = () =>
   page.locator('.window').evaluate((element) => getComputedStyle(element).backgroundColor);
 async function start(path) {
@@ -138,6 +142,14 @@ try {
     await text('The video has ended.');
   });
 
+  await step('pictures are only saved after they are switched on', async () => {
+    assert.deepEqual(pictures(), []);
+    await button('Settings').click();
+    await page.getByRole('switch', { name: 'Save a picture of falls' }).click();
+    await text('Only use this if the people you film agree.');
+    await button('Close settings').click();
+  });
+
   await step('a fall turns the bar red', async () => {
     await start(long);
     await mode('alarm');
@@ -152,6 +164,18 @@ try {
       return [...data];
     });
     assert(red > 100 && green > 100 && blue > 80, `Not the test picture: ${red} ${green} ${blue}`);
+  });
+
+  await step('the saved picture of the fall', async () => {
+    await eventually(() => pictures().length > 0, 'a picture was saved');
+    await button('Picture').first().click();
+    const picture = page.locator('.saved-picture canvas');
+    await eventually(() => picture.evaluate((canvas) => canvas.width === 756), 'the picture is shown');
+    const red = await picture.evaluate((canvas) => canvas.getContext('2d').getImageData(40, 40, 1, 1).data[0]);
+    assert(red > 100, `Not the test picture: ${red}`);
+    await shot('saved-picture');
+    await button('Close picture').click();
+    await picture.waitFor({ state: 'detached' });
   });
 
   await step('acknowledging in the mini window', async () => {
@@ -255,6 +279,8 @@ try {
     await button('Close settings').click();
     await page.getByRole('radio', { name: 'Alerts' }).click();
     await text('Test alert');
+    await button('False alarm').first().click();
+    await button('It was real').waitFor();
     await shot('alerts-light');
   });
 
@@ -313,7 +339,31 @@ try {
     const path = page.getByLabel('Path of the video');
     await eventually(async () => (await path.inputValue()) === long, 'the last video is filled in');
     assert.equal(await background(), 'rgb(241, 243, 240)');
+    await text('Today');
+    await button('It was real').waitFor();
     await shot('start-light');
+  });
+
+  await step('exporting and deleting the history', async () => {
+    const table = join(folder, 'alerts.csv');
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+    }, table);
+    await button('Export').click();
+    await eventually(() => existsSync(table), 'the table was written');
+    const rows = readFileSync(table, 'utf8').trim().split('\r\n');
+    assert(rows.length > 3);
+    assert(rows.some((row) => /"Fall detected","Window, Person \d+","living-room.avi","90 %"/.test(row)), rows.join('\n'));
+    await button('Delete all').click(); // answered with Cancel
+    await page.waitForTimeout(300);
+    assert(pictures().length > 0);
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+    });
+    await button('Delete all').click();
+    await text('No alerts yet');
+    await eventually(() => pictures().length === 0, 'the pictures are gone');
     await app.close();
   });
 

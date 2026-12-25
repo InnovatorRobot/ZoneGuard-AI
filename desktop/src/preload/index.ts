@@ -24,6 +24,7 @@ const api: Api = {
   onMaximized: (listener) => listen('maximized', listener),
   send: (command, ...args) => ipcRenderer.send('command', command, args),
   chooseVideo: () => ipcRenderer.invoke('choose-video'),
+  savedPicture: (id) => ipcRenderer.invoke('saved-picture', id),
 };
 
 contextBridge.exposeInMainWorld('zoneguard', api);
