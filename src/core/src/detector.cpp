@@ -7,6 +7,8 @@
 #include <iostream>
 #include <utility>
 
+#include "core/session.h"
+
 namespace ZoneGuardAI
 {
 namespace Core
@@ -72,7 +74,7 @@ bool Detector::load(std::string const& onnxPath)
 {
     try
     {
-        session_ = std::make_unique<Ort::Session>(env_, onnxPath.c_str(), session_options_);
+        session_ = openSession(env_, onnxPath, session_options_);
 
         Ort::AllocatorWithDefaultOptions allocator{};
         auto inputName  = session_->GetInputNameAllocated(0, allocator);

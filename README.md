@@ -178,6 +178,7 @@ The action model was trained on 25 FPS video (the Le2i fall dataset) and looks a
 30 poses, about 1.2 seconds. Poses are resampled to that rate, so cameras with
 other frame rates work too. A banner warns when fewer than 8 frames per second
 are analysed, because a fall can then be missed.
+Several people in view make it slower, see [docs/speed.md](docs/speed.md).
 
 ## Saved zones and settings
 
@@ -239,6 +240,11 @@ for a camera that needs a password.
 ZONEGUARD_MODELS_DIR=/absolute/path/to/models/onnx ./build/zoneguard
 ```
 
+### Optional: speed and graphics card
+
+`ZONEGUARD_SPEED=1` prints how long each step takes, and `ZONEGUARD_DEVICE=cuda` uses
+an NVIDIA graphics card. See [docs/speed.md](docs/speed.md).
+
 ### Clean rebuild
 
 ```bash
@@ -299,6 +305,7 @@ ZoneGuard-AI/
 │   │   ├── kalman_filter.* # constant-velocity Kalman filter (xyah state)
 │   │   ├── tracker.*       # Kalman + IoU matching-cascade tracker
 │   │   ├── duplicates.*    # one measurement per person
+│   │   ├── session.*       # opens a model on the CPU or graphics card
 │   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer
 │   │   ├── fall_filter.*  # confirms a fall over several predictions
 │   │   ├── zone.*          # monitoring zones (ROI) + containment checks

@@ -4,7 +4,11 @@
 
 namespace
 {
+using ZoneGuardAI::Core::addPredictedPeople;
+using ZoneGuardAI::Core::Detection;
+using ZoneGuardAI::Core::Detections;
 using ZoneGuardAI::Core::removeDuplicatePeople;
+using ZoneGuardAI::Core::Tracker;
 using ZoneGuardAI::Core::TrackInput;
 
 // A person of 100x200 whose 14 joints are spread over the box.
@@ -70,5 +74,25 @@ TEST(Duplicates, BoxesDecideWithoutASkeleton)
 TEST(Duplicates, NobodyIsFine)
 {
     EXPECT_TRUE(removeDuplicatePeople({}).empty());
+}
+
+// The pose model must not look at the same person twice.
+TEST(Duplicates, OnlyPeopleTheDetectorMissedAreAdded)
+{
+    Tracker tracker{0.7F, 1200.0, 3, 1200.0};
+    tracker.update({person(100.0F, 0.9F), person(400.0F, 0.9F)});
+    ASSERT_EQ(tracker.tracks().size(), 2U);
+
+    Detection found{};
+    found.x1 = 105.0F;
+    found.y1 = 100.0F;
+    found.x2 = 205.0F;
+    found.y2 = 300.0F;
+    Detections detections{found};
+    addPredictedPeople(detections, tracker.tracks());
+    ASSERT_EQ(detections.size(), 2U);
+    EXPECT_FALSE(detections[0].predicted);
+    EXPECT_TRUE(detections[1].predicted);
+    EXPECT_NEAR(detections[1].x1, 400.0F, 1.0F);
 }
 }  // namespace

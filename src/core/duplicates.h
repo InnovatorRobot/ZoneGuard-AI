@@ -22,6 +22,15 @@ namespace Core
  */
 std::vector<TrackInput> removeDuplicatePeople(std::vector<TrackInput> const& inputs);
 
+/**
+ * Adds the predicted box of every track that no detection covers, so that the
+ * pose model can look for people whom the detector missed.
+ *
+ * Predictions that repeat a detection are left out here already, because the
+ * pose model costs the most time of all and would look at the person twice.
+ */
+void addPredictedPeople(Detections& detections, std::vector<Track> const& tracks);
+
 }  // namespace Core
 }  // namespace ZoneGuardAI
 #endif  // ZoneGuardAI_CORE_DUPLICATES_H_

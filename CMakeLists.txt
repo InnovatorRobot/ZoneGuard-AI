@@ -71,6 +71,8 @@ add_library(zoneguard_core STATIC
     src/core/zone.h
     src/core/notification.h
     src/core/pipeline.h
+    src/core/session.h
+    src/core/src/session.cpp
     src/core/src/detector.cpp
     src/core/src/pose_estimator.cpp
     src/core/src/kalman_filter.cpp

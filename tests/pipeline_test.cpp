@@ -1,6 +1,7 @@
 #include "core/pipeline.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <map>
 #include <mutex>
 #include <string>
@@ -281,6 +282,26 @@ TEST_F(PipelineTest, FallsAlertInARestZoneButNotInAnIgnoredOne)
     EXPECT_GT(feed(true, 40)["Bed"], 0);
     pipeline_.setZones({square("Bed", 0.2F, 0.8F, ZoneType::Ignore)});
     EXPECT_TRUE(feed(true, 40).empty());
+}
+
+// Without a graphics card, or with a typing mistake, everything runs on the CPU.
+TEST_F(PipelineTest, UnavailableDeviceFallsBackToTheCpu)
+{
+    for (char const* const device : {"cuda", "toaster"})
+    {
+        setenv("ZONEGUARD_DEVICE", device, 1);
+        bool const loaded{pipeline_.loadModels(dataDir("clean"))};
+        unsetenv("ZONEGUARD_DEVICE");
+        EXPECT_TRUE(loaded) << device;
+    }
+    pipeline_.setDropOldFrames(false);
+    pipeline_.setFrameCallback([this](cv::Mat const&, std::vector<std::int32_t> const&) {
+        std::lock_guard<std::mutex> lock{mutex_};
+        ++processed_;
+    });
+    pipeline_.start();
+    feed(true, 5);
+    EXPECT_TRUE(problems().empty());
 }
 
 TEST(PipelineModels, MissingModelsAreNamed)

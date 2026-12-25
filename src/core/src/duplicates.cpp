@@ -20,12 +20,14 @@ constexpr float kSamePoseDistance{0.1F};
 constexpr float kMinJointScore{0.05F};
 constexpr std::size_t kMinSharedJoints{5U};
 
-float area(TrackInput const& input)
+template <typename Box>
+float area(Box const& input)
 {
     return std::max(0.0F, input.x2 - input.x1) * std::max(0.0F, input.y2 - input.y1);
 }
 
-float boxOverlap(TrackInput const& lhs, TrackInput const& rhs)
+template <typename Box>
+float boxOverlap(Box const& lhs, Box const& rhs)
 {
     float const width{std::min(lhs.x2, rhs.x2) - std::max(lhs.x1, rhs.x1)};
     float const height{std::min(lhs.y2, rhs.y2) - std::max(lhs.y1, rhs.y1)};
@@ -84,6 +86,30 @@ std::vector<TrackInput> removeDuplicatePeople(std::vector<TrackInput> const& inp
         }
     }
     return kept;
+}
+
+void addPredictedPeople(Detections& detections, std::vector<Track> const& tracks)
+{
+    std::size_t const detected{detections.size()};
+    for (Track const& track : tracks)
+    {
+        cv::Vec4f const box{track.toTlbr()};
+        Detection predicted{};
+        predicted.x1        = box[0];
+        predicted.y1        = box[1];
+        predicted.x2        = box[2];
+        predicted.y2        = box[3];
+        predicted.score     = 0.5F;
+        predicted.predicted = true;
+
+        auto const end{detections.begin() + static_cast<std::ptrdiff_t>(detected)};
+        if (std::none_of(detections.begin(), end, [&predicted](Detection const& detection) {
+                return boxOverlap(detection, predicted) > kSameBoxIou;
+            }))
+        {
+            detections.push_back(predicted);
+        }
+    }
 }
 
 }  // namespace Core
