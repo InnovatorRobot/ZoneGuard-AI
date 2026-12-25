@@ -53,13 +53,6 @@ app opens, but can't start monitoring.
 Both use the same C++ detection, zones and settings. The Qt app stays until the new
 one is ready. Don't run both at once: they share one settings file.
 
-<details>
-<summary>Older demo of the Qt app, with the real models</summary>
-
-![Demo of the Qt app](assets/demo.gif)
-
-</details>
-
 ## How it works
 
 ZoneGuard builds on the original `Human-Falling-Detect-Tracks` project (person
@@ -324,6 +317,13 @@ cmake --build build -j 2>&1 | tail -100
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security
 problems.
+
+## Licence and allowed use
+
+ZoneGuard's own code is under [Apache-2.0](LICENSE), but **the models and some ported code
+have stricter terms**. The pose model may only be used for non-commercial research.
+Don't sell ZoneGuard, use it in a business or publish its models before that is solved.
+[THIRD_PARTY.md](THIRD_PARTY.md) lists every part with its licence and what is still open.
 
 ## Project layout
 

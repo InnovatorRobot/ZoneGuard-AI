@@ -14,6 +14,7 @@ export default {
     { from: 'dist/engine', to: 'engine' },
     { from: 'dist/THIRD-PARTY.txt', to: 'THIRD-PARTY.txt' },
     { from: '../LICENSE', to: 'LICENSE' },
+    { from: '../THIRD_PARTY.md', to: 'THIRD-PARTY-OVERVIEW.md' },
   ],
   afterPack: ({ appOutDir }) => rmSync(join(appOutDir, 'resources/default_app.asar')),
   linux: {

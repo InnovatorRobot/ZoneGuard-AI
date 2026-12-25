@@ -159,7 +159,7 @@ TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
     EXPECT_TRUE(feed(false, 60).empty());
 }
 
-// In assets/demo.gif the detector reports nobody for almost the whole clip,
+// In an older demo video the detector reports nobody for almost the whole clip,
 // including the fall; only the pose model still sees the person.
 TEST_F(PipelineTest, KeepsAlertingWhenOnlyThePoseModelSeesThePerson)
 {
