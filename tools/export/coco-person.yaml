@@ -1,0 +1,8 @@
+# COCO 2017 with only the people labelled, for training the detector.
+# Created by `python -m tools.export.prepare_coco` in the datasets folder of
+# ultralytics (`yolo settings` shows where that is).
+path: coco-person
+train: images/train2017
+val: images/val2017
+names:
+  0: person

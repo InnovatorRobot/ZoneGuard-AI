@@ -15,8 +15,13 @@ import os
 
 import torch
 
-from _common import add_repo_root_to_path, export_onnx, parity_check, write_manifest
-import config
+from tools.export import config
+from tools.export._common import (
+    add_repo_root_to_path,
+    export_onnx,
+    parity_check,
+    write_manifest,
+)
 
 add_repo_root_to_path()
 from SPPE.src.models.FastPose import FastPose  # noqa: E402
@@ -47,7 +52,7 @@ def main():
     output_names = ["heatmaps"]
 
     print("[pose] exporting to ONNX")
-    export_onnx(
+    opset = export_onnx(
         model,
         (dummy,),
         onnx_path,
@@ -100,7 +105,7 @@ def main():
                 "decode": "getPrediction: argmax heatmap -> (x, y) + score, "
                 "map to image coords via crop boxes (pt1, pt2)",
             },
-            "opset": config.OPSET,
+            "opset": opset,
         },
     )
     print("[pose] done.\n")
