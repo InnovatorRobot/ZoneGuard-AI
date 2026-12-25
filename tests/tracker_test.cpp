@@ -1,5 +1,7 @@
 #include "core/tracker.h"
 
+#include <algorithm>
+
 #include <gtest/gtest.h>
 
 namespace
@@ -7,7 +9,7 @@ namespace
 using ZoneGuardAI::Core::TrackInput;
 using ZoneGuardAI::Core::Tracker;
 
-constexpr int kMaxAge{30};  // frames
+constexpr int kMaxAge{30};  // frames, 1.2 s
 constexpr double kFrameMs{40.0};
 
 TrackInput person(bool predicted = false)
@@ -24,13 +26,13 @@ TrackInput person(bool predicted = false)
 
 void step(Tracker& tracker, std::vector<TrackInput> const& inputs, double elapsedMs = kFrameMs)
 {
-    tracker.predict(elapsedMs);
-    tracker.update(inputs);
+    tracker.advance(elapsedMs);
+    tracker.observe(inputs);
 }
 
 TEST(Tracker, ConfirmsAfterRealDetections)
 {
-    Tracker tracker{0.7F, kMaxAge * kFrameMs, 3, 30 * kFrameMs};
+    Tracker tracker{};
     step(tracker, {person()});
     step(tracker, {person()});
     ASSERT_EQ(tracker.tracks().size(), 1U);
@@ -41,14 +43,14 @@ TEST(Tracker, ConfirmsAfterRealDetections)
 
 TEST(Tracker, PredictionsNeverStartTracks)
 {
-    Tracker tracker{0.7F, kMaxAge * kFrameMs, 3, 30 * kFrameMs};
+    Tracker tracker{};
     step(tracker, {person(true)});
     EXPECT_TRUE(tracker.tracks().empty());
 }
 
 TEST(Tracker, PoseConfirmedPredictionsKeepTheTrack)
 {
-    Tracker tracker{0.7F, kMaxAge * kFrameMs, 3, 30 * kFrameMs};
+    Tracker tracker{};
     step(tracker, {person()});
     int const id{tracker.tracks().front().id()};
 
@@ -64,7 +66,7 @@ TEST(Tracker, PoseConfirmedPredictionsKeepTheTrack)
 
 TEST(Tracker, ExpiresWithoutMeasurements)
 {
-    Tracker tracker{0.7F, kMaxAge * kFrameMs, 3, 30 * kFrameMs};
+    Tracker tracker{};
     for (int i{0}; i < 5; ++i)
     {
         step(tracker, {person()});
@@ -82,7 +84,7 @@ TEST(Tracker, ExpiryIsATimeNotAFrameCount)
 {
     for (double const frameMs : {16.0, 100.0})
     {
-        Tracker tracker{0.7F, 1200.0, 3, 1200.0};
+        Tracker tracker{};
         for (int i{0}; i < 5; ++i)
         {
             step(tracker, {person()}, frameMs);
@@ -110,7 +112,7 @@ TEST(Tracker, PoseWindowDoesNotDependOnTheFrameRate)
 {
     for (int const fps : {10, 15, 25, 30, 60})
     {
-        Tracker tracker{0.7F, 1200.0, 3, 1200.0};
+        Tracker tracker{};
         double const frameMs{1000.0 / fps};
         auto const heightAt = [](double timeMs) {
             return static_cast<float>(100.0 * (timeMs / 1000.0) * (timeMs / 1000.0));
@@ -146,7 +148,7 @@ TEST(Tracker, NeighboursKeepTheirNumbers)
         input.x2 = left + 80.0F;
         return input;
     };
-    Tracker tracker{0.7F, kMaxAge * kFrameMs, 3, 30 * kFrameMs};
+    Tracker tracker{};
     for (int i{0}; i < 5; ++i)
     {
         step(tracker, {at(100.0F), at(140.0F)});
@@ -160,6 +162,66 @@ TEST(Tracker, NeighboursKeepTheirNumbers)
     ASSERT_EQ(tracker.tracks().size(), 2U);
     EXPECT_EQ(tracker.tracks()[0].id(), left);
     EXPECT_EQ(tracker.tracks()[1].id(), right);
-    EXPECT_LT(tracker.tracks()[0].center().x, tracker.tracks()[1].center().x);
+    EXPECT_LT(tracker.tracks()[0].box()[0], tracker.tracks()[1].box()[0]);
+}
+
+TrackInput lying(float left)
+{
+    TrackInput input{person()};
+    input.x1 = left;
+    input.x2 = left + 180.0F;
+    input.y1 = 230.0F;
+    input.y2 = 295.0F;
+    return input;
+}
+
+// The poses before and during a fall are lost if the person gets a new number.
+TEST(Tracker, FallingPeopleKeepTheirNumber)
+{
+    for (int const fps : {8, 15, 25})
+    {
+        Tracker tracker{};
+        TrackInput const from{person()};
+        TrackInput const to{lying(130.0F)};
+        for (int i{0}; i <= 3 * fps; ++i)
+        {
+            // Stands for a second and then falls within 0.7 seconds.
+            double const part{std::clamp((static_cast<double>(i) / fps - 1.0) / 0.7, 0.0, 1.0)};
+            auto const between = [part](float first, float last) {
+                return static_cast<float>(first + (last - first) * part * part);
+            };
+            TrackInput input{from};
+            input.x1 = between(from.x1, to.x1);
+            input.y1 = between(from.y1, to.y1);
+            input.x2 = between(from.x2, to.x2);
+            input.y2 = between(from.y2, to.y2);
+            step(tracker, {input}, 1000.0 / fps);
+        }
+        ASSERT_EQ(tracker.tracks().size(), 1U) << fps;
+        EXPECT_EQ(tracker.tracks().front().id(), 1) << fps;
+    }
+}
+
+TEST(Tracker, SomebodyWhoFellUnseenIsRecognisedByTheirPlace)
+{
+    Tracker standing{};
+    for (int i{0}; i < 25; ++i)
+    {
+        step(standing, {person()});
+    }
+    for (int i{0}; i < 18; ++i)
+    {
+        step(standing, {});
+    }
+
+    Tracker near{standing};
+    step(near, {lying(60.0F)});
+    ASSERT_EQ(near.tracks().size(), 1U);
+    EXPECT_TRUE(near.tracks().front().isVisible());
+
+    Tracker far{standing};
+    step(far, {lying(300.0F)});
+    ASSERT_EQ(far.tracks().size(), 2U);
+    EXPECT_FALSE(far.tracks().front().isVisible());
 }
 }  // namespace

@@ -587,10 +587,10 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         numDetections = static_cast<std::int32_t>(detections.size());
         auto const tDetect{std::chrono::steady_clock::now()};
 
-        // Advance the Kalman trackers, then also look where a track expects a
+        // Move the tracks on, then also look where a track expects a
         // person the detector missed. This keeps each track's pose window
         // filling (so the action stops being stuck on "pending..").
-        tracker_.predict(elapsedMs);
+        tracker_.advance(elapsedMs);
         addPredictedPeople(detections, tracker_.tracks());
 
         Poses poses{};
@@ -614,7 +614,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         if (pose_loaded_)
         {
             // Build tracker measurements from the (real + predicted) poses, then
-            // correct the trackers with this frame's observations.
+            // continue the tracks with them.
             std::vector<TrackInput> trackInputs{};
             std::size_t const count{std::min(detections.size(), poses.size())};
             trackInputs.reserve(count);
@@ -633,7 +633,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             // enough to collect 30 poses and the action stays on "pending..".
             trackInputs = removeDuplicatePeople(trackInputs);
 
-            tracker_.update(trackInputs);
+            tracker_.observe(trackInputs);
 
             std::vector<std::int32_t> activeTrackIds{};
             for (Track const& track : tracker_.tracks())
@@ -645,7 +645,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             std::vector<Track const*> visible{};
             for (Track const& track : tracker_.tracks())
             {
-                if (track.isConfirmed() && track.timeSinceUpdate() == 0)
+                if (track.isConfirmed() && track.isVisible())
                 {
                     visible.push_back(&track);
                 }
@@ -691,7 +691,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             {
                 Track const& track{*visible[i]};
                 ActionRecognizer::Result const& action{actions[i]};
-                cv::Vec4f const box{track.toTlbr()};
+                cv::Vec4f const box{track.box()};
 
                 // Use the box center to place the person: a fallen body is
                 // horizontal, so its bottom edge is a poor proxy.
@@ -723,7 +723,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     fall = fall_filter_.update(track.id(),
                                                action.name,
                                                action.confidence,
-                                               track.clockMs(),
+                                               track.ageMs(),
                                                coverage.lyingIsNormal,
                                                fallSettings);
                 }
@@ -790,7 +790,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                 2);
                 }
 
-                cv::Point2f const trackCenter{track.center()};
+                cv::Point2f const trackCenter{(box[0] + box[2]) / 2.0F, (box[1] + box[3]) / 2.0F};
                 cv::putText(canvas,
                             cv::format("ID %d", track.id()),
                             cv::Point(static_cast<std::int32_t>(trackCenter.x),
@@ -809,10 +809,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                             actionColor,
                             1);
 
-                if (Pose const* const pose{track.latestPose()}; pose != nullptr)
-                {
-                    drawPose(canvas, *pose);
-                }
+                drawPose(canvas, track.latestPose());
             }
         }
         else if (draw)

@@ -165,10 +165,12 @@ class Pipeline
     bool detector_loaded_{false};
     PoseEstimator pose_estimator_;
     bool pose_loaded_{false};
-    // Tracks last 1.2 s without a measurement: 30 frames at the training rate.
+    // Remembers as many poses as the action model needs.
     static Tracker makeTracker()
     {
-        return Tracker{0.7F, 1200.0, 3, 30 * ActionRecognizer::kPoseIntervalMs};
+        TrackerSettings settings{};
+        settings.historyMs = 30 * ActionRecognizer::kPoseIntervalMs;
+        return Tracker{settings};
     }
     Tracker tracker_{makeTracker()};
     ActionRecognizer action_recognizer_;

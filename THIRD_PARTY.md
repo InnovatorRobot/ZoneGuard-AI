@@ -11,7 +11,7 @@ It is not legal advice.
 | Non-commercial research on your own | This is what the strictest licence here, AlphaPose, clearly allows |
 | Any other private use, for example watching over a relative | Not clear: AlphaPose's licence text only names research |
 | Publishing the trained models | Not before the open points below are solved |
-| Selling ZoneGuard, or using it in a business | **Not with the current models**, and the tracking code needs a solution as well |
+| Selling ZoneGuard, or using it in a business | **Not with the current models**, and the code ported from the original project needs its author's permission |
 
 ## Open points
 
@@ -23,19 +23,17 @@ It is not legal advice.
 2. **Person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. Ultralytics
    says that this also covers models that you train yourself. Its weights were in
    this repository until December 2026 and are still in its history.
-3. **Tracking code: Deep SORT, GPL-3.0.** `kalman_filter.*` and `tracker.*` in `src/core`
-   were ported from the original project, whose files are mostly the same, line by line, as
-   those of Deep SORT. If the C++ version counts as derived from them, a
-   program that contains it can only be passed on under the GPL-3.0, not under
-   Apache-2.0 alone.
-4. **Original project: no licence.** `Human-Falling-Detect-Tracks` does not state one. Without a
+3. **Original project: no licence.** `Human-Falling-Detect-Tracks` does not state one. Without a
    licence, nobody but its author may copy or change it. This concerns the parts
    ported from it and its trained action model.
-5. **Training videos: Le2i.** The action model learned from this dataset. Its terms
+4. **Training videos: Le2i.** The action model learned from this dataset. Its terms
    could not be confirmed; copies of it on the internet state different ones.
-6. **History of this repository.** Besides those weights, it still holds the first person
-   detector and `assets/demo.gif`, a real video of unknown origin. All three were removed
-   from the current version.
+5. **History of this repository.** Besides those weights, it still holds the first person
+   detector, `assets/demo.gif`, a real video of unknown origin, and the earlier tracking
+   code, which came from [Deep SORT](https://github.com/nwojke/deep_sort) (GPL-3.0). All
+   were removed from the current version. The new tracking code (`tracker.*`,
+   `box_motion.*` and `pairing.*` in `src/core`) was designed and written anew, but not by
+   somebody who had never seen the old code.
 
 ### Ways to solve them
 
@@ -43,9 +41,8 @@ It is not legal advice.
   commercial terms.
 - **Replace**: YOLOX and MMPose (RTMPose) have Apache-2.0 code. The terms of their trained
   weights and training data must be checked as well. The action model then has to
-  be trained again on data that allows it, and the tracking code written anew without
-  Deep SORT.
-- **Change the licence** of ZoneGuard to AGPL-3.0. This fits points 2 and 3, but not 1, 4 and 5.
+  be trained again on data that allows it, and the ported code below written anew.
+- **Change the licence** of ZoneGuard to AGPL-3.0. This fits point 2, but not 1, 3 and 4.
 
 ## Models and training data
 
@@ -63,7 +60,6 @@ It is not legal advice.
 
 | Files in `src/` | From | Licence |
 |---|---|---|
-| `core/kalman_filter.*`, `core/tracker.*` | Original project, `Track/`, which comes from [Deep SORT](https://github.com/nwojke/deep_sort) | GPL-3.0 |
 | `core/pose_estimator.*` | Original project, `SPPE/`, a copy of [AlphaPose](https://github.com/Amanbhandula/AlphaPose) | MIT, copyright (c) 2018 Jeff-sjtu |
 | `core/action_recognizer.*` and parts of `core/pipeline.*`, `core/detector.*`, `vision/frame_source.*` | [Human-Falling-Detect-Tracks](https://github.com/GajuuzZ/Human-Falling-Detect-Tracks), "the original project" | None stated |
 

@@ -70,7 +70,7 @@ Camera / Video / RTSP
   Pose estimator   (AlphaPose SPPE FastPose)  → 13 keypoints + neck
         │
         ▼
-  Tracker          (Kalman + IoU, 1.2 s of poses per person)
+  Tracker          (expected position, 1.2 s of poses per person)
         │
         ▼
   Action recognizer (Two-Stream ST-GCN)        → 7 actions incl. "Fall Down"
@@ -335,8 +335,9 @@ ZoneGuard-AI/
 │   ├── core/
 │   │   ├── detector.*      # ONNX Runtime YOLO11n one-class person detector
 │   │   ├── pose_estimator.* # ONNX Runtime AlphaPose SPPE FastPose stage
-│   │   ├── kalman_filter.* # constant-velocity Kalman filter (xyah state)
-│   │   ├── tracker.*       # Kalman + IoU matching-cascade tracker
+│   │   ├── tracker.*       # gives everybody a number and keeps their poses
+│   │   ├── box_motion.*    # where a person will be next (Kalman filter)
+│   │   ├── pairing.*       # who is who in the next frame
 │   │   ├── duplicates.*    # one measurement per person
 │   │   ├── session.*       # opens a model on the CPU or graphics card
 │   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer

@@ -93,7 +93,7 @@ void addPredictedPeople(Detections& detections, std::vector<Track> const& tracks
     std::size_t const detected{detections.size()};
     for (Track const& track : tracks)
     {
-        cv::Vec4f const box{track.toTlbr()};
+        cv::Vec4f const box{track.box()};
         Detection predicted{};
         predicted.x1        = box[0];
         predicted.y1        = box[1];

@@ -79,8 +79,8 @@ TEST(Duplicates, NobodyIsFine)
 // The pose model must not look at the same person twice.
 TEST(Duplicates, OnlyPeopleTheDetectorMissedAreAdded)
 {
-    Tracker tracker{0.7F, 1200.0, 3, 1200.0};
-    tracker.update({person(100.0F, 0.9F), person(400.0F, 0.9F)});
+    Tracker tracker{};
+    tracker.observe({person(100.0F, 0.9F), person(400.0F, 0.9F)});
     ASSERT_EQ(tracker.tracks().size(), 2U);
 
     Detection found{};

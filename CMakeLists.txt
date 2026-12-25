@@ -73,7 +73,8 @@ add_library(zoneguard_core STATIC
     src/core/types.h
     src/core/detector.h
     src/core/pose_estimator.h
-    src/core/kalman_filter.h
+    src/core/box_motion.h
+    src/core/pairing.h
     src/core/tracker.h
     src/core/duplicates.h
     src/core/action_recognizer.h
@@ -85,7 +86,8 @@ add_library(zoneguard_core STATIC
     src/core/src/session.cpp
     src/core/src/detector.cpp
     src/core/src/pose_estimator.cpp
-    src/core/src/kalman_filter.cpp
+    src/core/src/box_motion.cpp
+    src/core/src/pairing.cpp
     src/core/src/tracker.cpp
     src/core/src/duplicates.cpp
     src/core/src/action_recognizer.cpp
