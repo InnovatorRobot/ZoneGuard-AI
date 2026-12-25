@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import type { HistoryChoice, ThemeChoice } from '../shared/types';
+import type { HistoryChoice, PhoneChoice, ThemeChoice } from '../shared/types';
+import { phoneFrom } from './phone';
 
 export interface Bounds {
   x: number;
@@ -13,6 +14,7 @@ export interface Bounds {
 export interface Prefs {
   theme: ThemeChoice;
   history: HistoryChoice;
+  phone: PhoneChoice;
   main?: Bounds;
   mini?: Bounds;
 }
@@ -45,18 +47,19 @@ export function loadPrefs(path: string): Prefs {
     return {
       theme: isTheme(saved.theme) ? saved.theme : 'auto',
       history: historyFrom(saved.history),
+      phone: phoneFrom(saved.phone),
       ...(main && { main }),
       ...(mini && { mini }),
     };
   } catch {
-    return { theme: 'auto', history: historyFrom(undefined) }; // the first start, or a damaged file
+    return { theme: 'auto', history: historyFrom(undefined), phone: phoneFrom(undefined) }; // the first start, or a damaged file
   }
 }
 
 export function savePrefs(path: string, prefs: Prefs): void {
   try {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(`${path}.tmp`, JSON.stringify(prefs, null, 2));
+    writeFileSync(`${path}.tmp`, JSON.stringify(prefs, null, 2), { mode: 0o600 });
     renameSync(`${path}.tmp`, path);
   } catch {
     // Only a few choices are lost, which is not worth a message.

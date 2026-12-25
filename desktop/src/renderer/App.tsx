@@ -126,7 +126,14 @@ function Main({ state }: { state: AppState }) {
   // Something new happened, so show the camera again.
   useEffect(() => setPictureId(null), [unseen]);
   const saved = state.alerts.find((alert) => alert.id === pictureId && alert.picture);
-  const notices = [state.settingsProblem, state.saveProblem, state.zoneProblem, state.historyProblem].filter(Boolean);
+  const { problem } = state.phoneStatus;
+  const notices = [
+    state.settingsProblem,
+    state.saveProblem,
+    state.zoneProblem,
+    state.historyProblem,
+    problem && `Phone alert: ${problem}`,
+  ].filter(Boolean);
 
   return (
     <div className={`window ${maximized ? 'maximized' : ''}`}>

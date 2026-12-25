@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import {
   app,
   type BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   type IpcMainEvent,
@@ -11,15 +12,17 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  net,
   Notification,
   powerSaveBlocker,
   shell,
   Tray,
 } from 'electron';
 import { type Mode, modeOf, notMonitoringReason } from '../shared/status';
-import type { Alert, AppState, Command } from '../shared/types';
+import type { Alert, AppState, Command, PhoneChoice } from '../shared/types';
 import { Engine } from './engine';
 import { History, toCsv } from './history';
+import { newTopic, PhoneAlerts, serverFrom } from './phone';
 import { historyFrom, isTheme, loadPrefs, savePrefs } from './prefs';
 import { Store } from './store';
 import { createMainWindow, createMiniWindow, FrameFeed } from './windows';
@@ -71,7 +74,7 @@ function run(): void {
   let quitting = false;
 
   const windows = () => [main, mini].filter((window) => window && !window.isDestroyed());
-  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, {
+  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, prefs.phone, {
     changed(state) {
       for (const window of windows()) window!.webContents.send('state', state);
       onState(state);
@@ -84,6 +87,11 @@ function run(): void {
       return !!recent && prefs.history.savePictures && history.savePicture(alert.id, lastFrame![1]);
     },
   });
+  savePrefs(prefsPath, prefs); // the topic was made just now on the first start
+  // Electron's own fetch follows the proxy settings of the computer.
+  const phone = new PhoneAlerts(prefs.phone, (url, options) => net.fetch(url, options), (status) =>
+    store.setPhoneStatus(status),
+  );
   const engine = new Engine(enginePath(), {
     message: (message) => store.onEngineMessage(message),
     frame(details, jpeg) {
@@ -107,6 +115,26 @@ function run(): void {
   function deleteOld(): void {
     store.deleteOldAlerts();
     history.deleteLeftovers(Date.now() - prefs.history.keepDays * 24 * 60 * 60 * 1000);
+  }
+
+  function setPhone(choice: Partial<PhoneChoice>): void {
+    prefs.phone = { ...prefs.phone, ...choice };
+    savePrefs(prefsPath, prefs);
+    store.setPhone(prefs.phone);
+    phone.setChoice(prefs.phone);
+  }
+
+  async function askForNewTopic(): Promise<void> {
+    const { response } = await dialog.showMessageBox(main, {
+      type: 'question',
+      message: 'Use a new topic?',
+      detail: 'Phones that use the old one get no more alerts until they subscribe to the new one.',
+      buttons: ['New topic', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response === 0) setPhone({ topic: newTopic() });
   }
 
   async function askToDelete(): Promise<void> {
@@ -139,6 +167,7 @@ function run(): void {
   const shown = new Set<Notification>(); // else they are collected and lose their click
   function announce(alert: Alert, repeated: boolean): void {
     const { settings } = store.state;
+    phone.send(alert, repeated);
     if (settings.sound && !main.isDestroyed()) main.webContents.send('alarm');
     if (!settings.desktop || repeated || !Notification.isSupported()) return;
     const urgent = alert.kind === 'fall' || alert.kind === 'ground';
@@ -337,6 +366,15 @@ function run(): void {
       savePrefs(prefsPath, prefs);
       store.setHistory(prefs.history);
     },
+    setPhone: ({ on, server }) => {
+      const address = server === undefined ? null : serverFrom(server);
+      const changed = address !== null && address !== prefs.phone.server;
+      if (typeof on === 'boolean' || changed) {
+        setPhone({ ...(typeof on === 'boolean' && { on }), ...(changed && { server: address }) });
+      }
+    },
+    newTopic: () => void askForNewTopic(),
+    copyTopic: () => clipboard.writeText(prefs.phone.topic),
     deleteAlerts: () => void askToDelete(),
     exportAlerts: () => void exportAlerts(),
     testAlert: () => store.testAlert(),

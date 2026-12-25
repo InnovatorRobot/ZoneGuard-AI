@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AppState, Settings as Values, ThemeChoice } from '../shared/types';
 import { api } from './api';
 import { Bell, BellRing, ChevronDown, ImageIcon, Monitor, Moon, Sun, Volume2, X } from './icons';
+import { PhoneSettings } from './PhoneSettings';
 import { Button, type Choice, Choices, IconButton, NumberField, Switch } from './ui';
 
 const THEMES: Choice<ThemeChoice>[] = [
@@ -127,6 +128,8 @@ export function Settings({ state, onClose }: { state: AppState; onClose: () => v
           />
         </div>
       )}
+      <hr />
+      <PhoneSettings state={state} />
       <hr />
       <span className="label">Alert history</span>
       <div className="setting">

@@ -15,8 +15,9 @@ beforeEach(() => {
   pictures = false;
   store = make([]);
 });
+const PHONE = { on: false, server: 'https://ntfy.sh', topic: 'x' };
 const make = (alerts: Alert[]) =>
-  new Store('auto', true, { savePictures: false, keepDays: 30 }, alerts, {
+  new Store('auto', true, { savePictures: false, keepDays: 30 }, alerts, PHONE, {
     changed: () => {},
     command: (command) => commands.push(command),
     alerted: (alert, repeated) => alarms.push([alert, repeated]),

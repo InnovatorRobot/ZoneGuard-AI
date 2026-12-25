@@ -5,6 +5,7 @@
 //   ZONEGUARD_APP=... node test/app/run.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -282,6 +283,48 @@ try {
     await button('False alarm').first().click();
     await button('It was real').waitFor();
     await shot('alerts-light');
+  });
+
+  await step('a test alert reaches the phone server, at the second attempt', async () => {
+    const received = [];
+    const server = createServer(async (request, response) => {
+      let body = '';
+      for await (const part of request) body += part;
+      received.push(JSON.parse(body));
+      response.writeHead(received.length === 1 ? 503 : 200).end();
+    });
+    await new Promise((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      await button('Settings').click();
+      await page.getByRole('switch', { name: 'Send alerts to a phone' }).click();
+      const address = page.getByLabel('Server');
+      await address.fill('not an address');
+      await address.press('Enter');
+      await eventually(async () => (await address.inputValue()) === 'https://ntfy.sh', 'refused');
+      const local = `http://127.0.0.1:${server.address().port}`;
+      await address.fill(`${local}/`);
+      await address.press('Enter');
+      await eventually(async () => (await address.inputValue()) === local, 'accepted');
+      await button('Send test alert').click();
+      await text('The server refused it (503). Trying again…');
+      await text(/^Sent at/);
+      const topic = await page.locator('.phone code').textContent();
+      assert.match(topic, /^zoneguard-[a-z2-9]{20}$/);
+      assert.equal(received.length, 2);
+      assert.deepEqual(received[0], received[1]);
+      assert.deepEqual(Object.keys(received[1]).sort(), ['message', 'priority', 'title', 'topic']);
+      assert.equal(received[1].topic, topic);
+      assert.match(received[1].message, /^Phone alerts work, \d\d:\d\d$/);
+      await page.getByText('Send alerts to a phone').scrollIntoViewIfNeeded();
+      await shot('phone');
+      await page.getByRole('switch', { name: 'Send alerts to a phone' }).click();
+      await button('Send test alert').click();
+      await page.waitForTimeout(500);
+      assert.equal(received.length, 2);
+      await button('Close settings').click();
+    } finally {
+      server.close();
+    }
   });
 
   await step('monitoring goes on after the engine crashed', async () => {

@@ -102,6 +102,21 @@ export interface HistoryChoice {
   keepDays: number;
 }
 
+/** Alerts on a phone, through an ntfy server. */
+export interface PhoneChoice {
+  on: boolean;
+  server: string;
+  /** Works like a password: whoever knows it can read the alerts. */
+  topic: string;
+}
+
+export interface PhoneStatus {
+  /** Why the last alert has not been sent, or ''. */
+  problem: string;
+  /** When the server last accepted an alert, or 0. */
+  sentAt: number;
+}
+
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 
 /** Everything the windows show, except the pictures. */
@@ -128,6 +143,8 @@ export interface AppState {
   alerts: Alert[];
   history: HistoryChoice;
   historyProblem: string;
+  phone: PhoneChoice;
+  phoneStatus: PhoneStatus;
   /** Whether this computer can show desktop notifications. */
   notifications: boolean;
   theme: ThemeChoice;
@@ -142,6 +159,9 @@ export interface Command {
   acknowledge: [];
   markFalseAlarm: [id: number, falseAlarm: boolean];
   setHistory: [choice: Partial<HistoryChoice>];
+  setPhone: [choice: Partial<Pick<PhoneChoice, 'on' | 'server'>>];
+  newTopic: [];
+  copyTopic: [];
   deleteAlerts: [];
   exportAlerts: [];
   testAlert: [];

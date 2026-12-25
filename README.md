@@ -123,6 +123,22 @@ long lying, to check later what happened. It is off until you switch it on.
 Alerts play an alarm sound and show a desktop notification. Use **Send test
 alert** to check that you can hear and see them on your computer.
 
+### Alerts on your phone
+
+In the new app, **Settings → Send alerts to a phone** uses [ntfy](https://ntfy.sh),
+a free app that needs no account. It is off until you switch it on.
+
+1. Install **ntfy** on the phone.
+2. Subscribe there to the topic that ZoneGuard shows. It works like a password: anyone
+   who knows it can read your alerts.
+3. Press **Send test alert** and check that it arrives, also with the phone locked and
+   on silent. Allow ntfy to ring in the phone's settings if it does not.
+
+Only the type, zone name and time are sent, never a picture. If sending fails,
+ZoneGuard tries again for an hour and says so. An alert that nobody acknowledges
+is sent again every 10 minutes for as long as it goes on. The free server allows 250
+messages a day; you can also enter the address of your own ntfy server.
+
 A camera or stream that stops or freezes is reopened automatically. While it is
 down, a banner says that nobody is being monitored, and after 30 seconds an alert
 is raised.
@@ -154,12 +170,16 @@ as an alarm button.
 - How many falls it finds has **not been measured** yet
   ([#12](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/12)).
 - It only works while the computer, the camera, the network and the app are running.
-- Alerts only reach the computer it runs on. Nobody is told if nobody is near it.
+- Alerts only reach the computer it runs on, unless you set up
+  [alerts on your phone](#alerts-on-your-phone). Those need the internet on both sides and
+  can arrive late or not at all.
 
 ## Privacy
 
 - Video is analysed on your computer and is never sent anywhere or saved. The app
   needs no account.
+- Alerts on your phone, if you switch them on, send the type, zone name and time over
+  the internet. The ntfy server can read them and usually keeps them for 12 hours.
 - One picture per alert is saved only if you switch that on.
 - Zones, settings and the camera address, without its password, are saved in one
   file, see [Saved zones and settings](#saved-zones-and-settings).
