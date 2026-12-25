@@ -126,6 +126,7 @@ export interface Command {
   acknowledge: [];
   clearAlerts: [];
   testAlert: [];
+  openModels: [];
   openMini: [];
   closeMini: [];
   minimize: [];

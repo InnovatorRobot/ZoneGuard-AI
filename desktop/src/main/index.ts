@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import {
   app,
   type BrowserWindow,
@@ -12,6 +13,7 @@ import {
   nativeTheme,
   Notification,
   powerSaveBlocker,
+  shell,
   Tray,
 } from 'electron';
 import { type Mode, modeOf, notMonitoringReason } from '../shared/status';
@@ -41,7 +43,15 @@ function enginePath(): string {
     : resolve(app.getAppPath(), '..', 'build', name);
 }
 
+/** The installed app has no models of its own; people add them to this folder. */
+function installedModelsPath(): string {
+  const data = process.env['XDG_DATA_HOME'] || join(homedir(), '.local', 'share');
+  return join(data, 'ZoneGuard-AI', 'models');
+}
+
 function run(): void {
+  if (app.isPackaged) process.env['ZONEGUARD_MODELS_DIR'] ||= installedModelsPath();
+
   const resources = join(app.getAppPath(), 'resources');
   const image = (name: string) => nativeImage.createFromPath(join(resources, `${name}.png`));
 
@@ -273,6 +283,16 @@ function run(): void {
     acknowledge: () => store.acknowledge(),
     clearAlerts: () => store.clearAlerts(),
     testAlert: () => store.testAlert(),
+    openModels: () => {
+      const [missing] = store.state.missingModels;
+      if (!missing) return;
+      try {
+        mkdirSync(dirname(missing), { recursive: true });
+      } catch (error) {
+        console.error(error); // openPath then has nothing to open
+      }
+      void shell.openPath(dirname(missing));
+    },
     openMini: showMini,
     closeMini: showMain,
     minimize: () => main.minimize(),

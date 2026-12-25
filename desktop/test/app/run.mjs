@@ -1,6 +1,8 @@
 // Drives the real app with the real engine and stand-in models, which see one
 // person falling in the middle of every bright picture. Needs ../build:
 //   npm run test:app            (without a screen: xvfb-run -a npm run test:app)
+// With ZONEGUARD_APP=/opt/ZoneGuard/zoneguard it tests the installed app instead:
+//   ZONEGUARD_APP=... node test/app/run.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,8 +15,9 @@ const here = import.meta.dirname;
 const root = resolve(here, '../..');
 const output = join(here, 'output');
 const folder = mkdtempSync(join(tmpdir(), 'zoneguard-app-'));
+const installed = process.env.ZONEGUARD_APP;
 const engine = resolve(process.env.ZONEGUARD_ENGINE ?? join(root, '../build/zoneguard-engine'));
-assert(existsSync(engine), `Build the engine first, it is not at ${engine}`);
+assert(installed || existsSync(engine), `Build the engine first, it is not at ${engine}`);
 mkdirSync(output, { recursive: true });
 
 const picture = readFileSync(join(here, 'room.jpg'));
@@ -26,21 +29,25 @@ const video = (name, seconds) => {
 const long = video('living-room.avi', 300);
 const short = video('short.avi', 3);
 
-// Chromium's sandbox works neither as root nor on GitHub's computers.
-const noSandbox = process.getuid?.() === 0 || !!process.env.CI;
+// Chromium's sandbox does not work as root. On GitHub's computers it only works
+// after the installer has set it up.
+const noSandbox = process.getuid?.() === 0 || (!!process.env.CI && !installed);
 
 let app;
 let page;
 const errors = [];
 
 async function open(models = 'clean') {
+  const { ZONEGUARD_ENGINE, ZONEGUARD_MODELS_DIR, ...env } = process.env;
   app = await _electron.launch({
-    args: [...(noSandbox ? ['--no-sandbox'] : []), root],
+    args: [...(noSandbox ? ['--no-sandbox'] : []), ...(installed ? [] : [root])],
+    ...(installed && { executablePath: installed }),
     colorScheme: null, // otherwise the theme is always light here
     env: {
-      ...process.env,
-      ZONEGUARD_ENGINE: engine,
-      ZONEGUARD_MODELS_DIR: resolve(root, '../tests/data', models),
+      ...env,
+      ...(!installed && { ZONEGUARD_ENGINE: engine }),
+      ...(models && { ZONEGUARD_MODELS_DIR: resolve(root, '../tests/data', models) }),
+      XDG_DATA_HOME: join(folder, 'data'),
       ZONEGUARD_SETTINGS: join(folder, 'settings.json'),
       ZONEGUARD_USER_DATA: join(folder, 'user'),
     },
@@ -92,6 +99,21 @@ async function step(name, action) {
 }
 
 try {
+  if (installed) {
+    await step('the installed app has its own models folder', async () => {
+      await open(null);
+      await text(join(folder, 'data/ZoneGuard-AI/models/detector.onnx'));
+      const models = join(folder, 'data/ZoneGuard-AI/models');
+      await app.evaluate(({ shell }) => {
+        shell.openPath = async (path) => void (globalThis.openedPath = path);
+      });
+      await button('Open folder').click();
+      await eventually(() => app.evaluate(() => globalThis.openedPath).then((path) => path === models), 'opened');
+      assert(existsSync(models));
+      await app.close();
+    });
+  }
+
   await step('missing models are explained and Start is off', async () => {
     await open('nothing');
     await mode('lost');
