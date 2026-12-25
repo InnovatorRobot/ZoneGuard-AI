@@ -39,8 +39,7 @@ sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
 Open **ZoneGuard** from the list of apps.
 
 The three detection models are not included in the package or in this repository
-yet ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). Export them with
-the scripts in `tools/export` and put them where
+yet ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). [Export them](tools/export/README.md) and put them where
 [desktop/README.md](desktop/README.md#install-it-ubuntu-2404) says. Without them the
 app opens, but can't start monitoring.
 
@@ -119,6 +118,48 @@ alert** to check that you can hear and see them on your computer.
 A camera or stream that stops or freezes is reopened automatically. While it is
 down, a banner says that nobody is being monitored, and after 30 seconds an alert
 is raised.
+
+## Set up the camera
+
+These are starting points, not measured limits. **Test your own room**: act out a fall
+onto something soft, at each place that matters, by day and by night.
+
+- **Height and angle**: about 2 to 2.5 m high, looking down at the room. Not straight
+  down: the pose model expects to see whole bodies.
+- **View**: keep the floor visible. Falls behind a sofa or table can't be seen.
+- **Distance**: a person should fill at least a tenth of the picture's height, also when
+  lying down.
+- **Light**: even light, no strong sun or lamp behind the person. In the dark you need
+  a camera with night vision, which has not been tested.
+- **Frame rate**: 25 pictures per second is best, 8 is the minimum.
+- **People close together** are found less often, so a fall in a group can be missed.
+
+## Limits
+
+ZoneGuard is **not a medical device or an emergency service**. It has no approval of
+any kind, and nobody is called when somebody falls. Keep another way to get help, such
+as an alarm button.
+
+- It can miss falls. Likely reasons are slow falls, sliding off a chair, hidden or half
+  visible people, poor light and unusual camera angles.
+- It can raise false alarms, for example when somebody exercises or plays on the floor.
+- How many falls it finds has **not been measured** yet
+  ([#12](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/12)).
+- It only works while the computer, the camera, the network and the app are running.
+- Alerts only reach the computer it runs on. Nobody is told if nobody is near it.
+
+## Privacy
+
+- Video is analysed on your computer and is never sent anywhere or saved. The app
+  needs no account.
+- Zones, settings and the camera address, without its password, are saved in one
+  file, see [Saved zones and settings](#saved-zones-and-settings).
+- The list of alerts is not saved. It is empty after a restart.
+- People are followed by position only. There is no face recognition.
+
+Before you film other people, tell them and ask for their consent. Don't use
+bathrooms, or places where people expect to be alone, without a very good reason.
+Many countries have rules about cameras at home, at work and in care, so check yours.
 
 ## Fall confirmation
 
@@ -225,7 +266,7 @@ thread checks, clang-tidy, Python lint and the tests of the Electron app (`.gith
 
 - **"Fall detection is unavailable"**: the app needs `detector.onnx`, `pose.onnx`
   and `action.onnx`. They are not included in this repository yet (see issue #1);
-  export them with the scripts in `tools/export`. Start stays disabled until all
+  export them with [tools/export](tools/export/README.md). Start stays disabled until all
   three load.
 
 - If `cmake --build` fails, include the build directory explicitly:
@@ -240,6 +281,11 @@ cmake --build build -j
 cmake --build build -j 2>&1 | tail -100
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security
+problems.
+
 ## Project layout
 
 ```
@@ -252,6 +298,7 @@ ZoneGuard-AI/
 │   │   ├── pose_estimator.* # ONNX Runtime AlphaPose SPPE FastPose stage
 │   │   ├── kalman_filter.* # constant-velocity Kalman filter (xyah state)
 │   │   ├── tracker.*       # Kalman + IoU matching-cascade tracker
+│   │   ├── duplicates.*    # one measurement per person
 │   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer
 │   │   ├── fall_filter.*  # confirms a fall over several predictions
 │   │   ├── zone.*          # monitoring zones (ROI) + containment checks
@@ -272,7 +319,5 @@ ZoneGuard-AI/
 ├── desktop/                # the new app (Electron), see desktop/README.md
 ├── docs/engine-protocol.md # how the interface and the engine talk
 ├── models/onnx/            # exported ONNX models + manifests
-├── tools/export/
-│   ├── new_models/         # YOLO11n detector: train + export to ONNX
-│   └── old_models/         # original PyTorch → ONNX export scripts
+├── tools/export/           # train and export the models, see its README.md
 ```

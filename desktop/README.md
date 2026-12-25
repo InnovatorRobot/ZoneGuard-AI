@@ -14,8 +14,8 @@ removes it and keeps your settings.
 
 The detection models are not part of the package. Put these files in
 `~/.local/share/ZoneGuard-AI/models` (**Open folder** on the start screen opens
-it) and start ZoneGuard again: `detector.onnx`, `detector.onnx.data`, `pose.onnx`
-and `action.onnx`.
+it) and start ZoneGuard again: `detector.onnx`, `pose.onnx`
+and `action.onnx`. If your detector came with a `detector.onnx.data`, add that too.
 
 ### Build the package
 
