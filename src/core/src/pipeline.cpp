@@ -42,6 +42,12 @@ constexpr double kMaxFrameStepMs{1000.0};
 // The frame rate is measured over periods of this length.
 constexpr std::int64_t kFrameRatePeriodMs{3000};
 
+// OpenCV pictures are blue, green, red.
+cv::Scalar const kGreen{0, 255, 0};
+cv::Scalar const kRed{0, 0, 255};
+cv::Scalar const kOrange{0, 200, 255};
+cv::Scalar const kBlue{255, 0, 0};
+
 // 14-node graph (13 kept COCO joints + appended neck at index 13).
 std::array<std::pair<std::int32_t, std::int32_t>, 12> const kPoseEdges{{{0, 13},
                                                                         {1, 2},
@@ -695,7 +701,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
 
                 // Per-track action label, until a full pose window is buffered.
                 std::string actionLabel{"pending.."};
-                cv::Scalar actionColor{0, 255, 0};
+                cv::Scalar actionColor{kGreen};
                 FallFilter::Status fall{};
                 if (action.failed || action.valid)
                 {
@@ -707,11 +713,11 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                         "%s: %.2f%%", action.name.c_str(), action.confidence * 100.0F);
                     if (action.name == "Fall Down")
                     {
-                        actionColor = cv::Scalar(255, 0, 0);
+                        actionColor = kRed;
                     }
                     else if (action.name == "Lying Down")
                     {
-                        actionColor = cv::Scalar(255, 200, 0);
+                        actionColor = kOrange;
                     }
                     // One prediction is too noisy to act on by itself.
                     fall = fall_filter_.update(track.id(),
@@ -770,7 +776,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     canvas,
                     cv::Point(static_cast<std::int32_t>(box[0]), static_cast<std::int32_t>(box[1])),
                     cv::Point(static_cast<std::int32_t>(box[2]), static_cast<std::int32_t>(box[3])),
-                    isAlert ? cv::Scalar(0, 0, 255) : cv::Scalar(0, 255, 0),
+                    isAlert ? kRed : kGreen,
                     2);
                 if (isAlert)
                 {
@@ -780,7 +786,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                           static_cast<std::int32_t>(box[1]) - 8),
                                 cv::FONT_HERSHEY_COMPLEX,
                                 0.5,
-                                cv::Scalar(0, 0, 255),
+                                kRed,
                                 2);
                 }
 
@@ -791,7 +797,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                       static_cast<std::int32_t>(trackCenter.y)),
                             cv::FONT_HERSHEY_COMPLEX,
                             0.5,
-                            cv::Scalar(255, 0, 0),
+                            kBlue,
                             2);
 
                 cv::putText(canvas,
@@ -818,7 +824,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                         static_cast<std::int32_t>(detection.y1)),
                               cv::Point(static_cast<std::int32_t>(detection.x2),
                                         static_cast<std::int32_t>(detection.y2)),
-                              cv::Scalar(0, 255, 0),
+                              kGreen,
                               2);
                 cv::putText(canvas,
                             cv::format("person %.0f%%", detection.score * 100.0F),
@@ -826,7 +832,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                       static_cast<std::int32_t>(detection.y1) - 5),
                             cv::FONT_HERSHEY_SIMPLEX,
                             0.5,
-                            cv::Scalar(0, 255, 0),
+                            kGreen,
                             1);
             }
         }

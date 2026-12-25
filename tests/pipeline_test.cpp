@@ -46,9 +46,10 @@ class PipelineTest : public ::testing::Test
             std::lock_guard<std::mutex> lock{mutex_};
             problems_.push_back(problem);
         });
-        pipeline_.setFrameCallback([this](cv::Mat const&,
+        pipeline_.setFrameCallback([this](cv::Mat const& frame,
                                            std::vector<std::int32_t> const& zoneIds) {
             std::lock_guard<std::mutex> lock{mutex_};
+            frame.copyTo(last_frame_);
             alarm_zone_ids_ = zoneIds;
             ++processed_;
             processing_ms_ += frame_ms_;
@@ -103,6 +104,7 @@ class PipelineTest : public ::testing::Test
     Counts alerts_{};
     std::vector<std::string> problems_{};
     std::vector<std::int32_t> alarm_zone_ids_{};  // of the last frame
+    cv::Mat last_frame_{};
     int processed_{0};
     int frame_ms_{40};  // set before feeding
     std::int64_t submitted_ms_{0};
@@ -302,6 +304,31 @@ TEST_F(PipelineTest, UnavailableDeviceFallsBackToTheCpu)
     pipeline_.start();
     feed(true, 5);
     EXPECT_TRUE(problems().empty());
+}
+
+int pixelsOf(cv::Mat const& frame, cv::Scalar const& color)
+{
+    cv::Mat mask{};
+    cv::inRange(frame, color, color, mask);
+    return cv::countNonZero(mask);
+}
+
+// Without an alert, so that only the label can be red. OpenCV uses blue, green, red.
+TEST_F(PipelineTest, FallLabelsAreRedAndLyingLabelsOrange)
+{
+    cv::Scalar const red{0, 0, 255};
+    cv::Scalar const orange{0, 200, 255};
+    pipeline_.setZones({square("Corner", 0.0F, 0.1F)});
+    start("clean");
+    feed(true, 40);
+    EXPECT_GT(pixelsOf(last_frame_, red), 50);
+    EXPECT_EQ(pixelsOf(last_frame_, orange), 0);
+
+    pipeline_.reset();
+    ASSERT_TRUE(pipeline_.loadModels(dataDir("lying")));
+    feed(true, 40);
+    EXPECT_GT(pixelsOf(last_frame_, orange), 50);
+    EXPECT_EQ(pixelsOf(last_frame_, red), 0);
 }
 
 TEST(PipelineModels, MissingModelsAreNamed)

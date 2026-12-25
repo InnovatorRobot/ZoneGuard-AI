@@ -212,7 +212,8 @@ Prerequisites:
 
 Notes:
 
-- ONNX Runtime is fetched automatically by CMake unless `ONNXRUNTIME_ROOT` is set.
+- ONNX Runtime is downloaded and verified by CMake unless `ONNXRUNTIME_ROOT` is set.
+  The download is for Linux on x86-64 only.
 - Run commands from the repo root (`ZoneGuard-AI/`).
 
 ### 1) Configure
