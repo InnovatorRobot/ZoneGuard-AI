@@ -1242,6 +1242,31 @@ input::placeholder {
   flex: 1;
 }
 
+.phone ol {
+  margin: 4px 4px 0;
+  padding-left: 18px;
+  color: var(--text2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.phone code {
+  display: block;
+  margin: 4px 0;
+  color: var(--text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.phone .field {
+  margin-top: 12px;
+}
+
+.phone .hint.warning {
+  margin: 10px 4px 0;
+}
+
 .settings .wide {
   margin-top: 8px;
 }

@@ -1,5 +1,5 @@
 import { describeSource } from '../shared/status';
-import type { Alert, AppState, EngineCommand, EngineMessage, HistoryChoice, ThemeChoice } from '../shared/types';
+import type { Alert, AppState, EngineCommand, EngineMessage, HistoryChoice, PhoneChoice, PhoneStatus, ThemeChoice } from '../shared/types';
 
 const MAX_ALERTS = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -44,6 +44,7 @@ export class Store {
     notifications: boolean,
     history: HistoryChoice,
     alerts: Alert[],
+    phone: PhoneChoice,
     private readonly events: StoreEvents,
   ) {
     // From the time, so a number is not used again even if the history was lost.
@@ -77,6 +78,8 @@ export class Store {
       alerts,
       history,
       historyProblem: '',
+      phone,
+      phoneStatus: { problem: '', sentAt: 0 },
       notifications,
       theme,
     };
@@ -278,6 +281,14 @@ export class Store {
 
   setHistory(history: HistoryChoice): void {
     this.set({ history });
+  }
+
+  setPhone(phone: PhoneChoice): void {
+    this.set({ phone });
+  }
+
+  setPhoneStatus(phoneStatus: PhoneStatus): void {
+    this.set({ phoneStatus });
   }
 
   setHistoryProblem(historyProblem: string): void {
