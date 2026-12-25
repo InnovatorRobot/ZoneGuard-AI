@@ -8,6 +8,7 @@ import { canFinish, canUndo, type Draft, finish, undo, withPoints } from './draf
 import { usePicture, useAppState, useToast } from './hooks';
 import { Bell, Check, Pentagon, TriangleAlert, Undo2, VideoOff, X } from './icons';
 import { PictureView } from './PictureView';
+import { SavedPicture } from './SavedPicture';
 import { Settings } from './Settings';
 import { Connecting, StartScreen } from './StartScreen';
 import { clock, TitleBar } from './TitleBar';
@@ -81,6 +82,7 @@ function Main({ state }: { state: AppState }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pictureId, setPictureId] = useState<number | null>(null);
   const [toast, setToast] = useToast();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => api.onMaximized(setMaximized), []);
@@ -121,7 +123,10 @@ function Main({ state }: { state: AppState }) {
   });
 
   const unseen = state.alerts.filter((alert) => alert.status === 'open').length;
-  const notices = [state.settingsProblem, state.saveProblem, state.zoneProblem].filter(Boolean);
+  // Something new happened, so show the camera again.
+  useEffect(() => setPictureId(null), [unseen]);
+  const saved = state.alerts.find((alert) => alert.id === pictureId && alert.picture);
+  const notices = [state.settingsProblem, state.saveProblem, state.zoneProblem, state.historyProblem].filter(Boolean);
 
   return (
     <div className={`window ${maximized ? 'maximized' : ''}`}>
@@ -173,6 +178,7 @@ function Main({ state }: { state: AppState }) {
               />
             </div>
           )}
+          {saved && !editing && <SavedPicture alert={saved} onClose={() => setPictureId(null)} />}
           {toast && !editing && (
             <div className="floating toast enter" role="status">
               <span>{toast.text}</span>
@@ -214,7 +220,7 @@ function Main({ state }: { state: AppState }) {
                 onChange={setTab}
               />
               {tab === 'alerts' ? (
-                <Alerts state={state} />
+                <Alerts state={state} shown={pictureId} onShow={setPictureId} />
               ) : (
                 <Zones
                   state={state}

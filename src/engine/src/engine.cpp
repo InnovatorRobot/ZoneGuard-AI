@@ -370,6 +370,7 @@ void Engine::onAlert(Core::Alert const& alert)
     message.insert(QStringLiteral("person"), alert.trackId);
     message.insert(QStringLiteral("zoneId"), alert.zoneId);
     message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
+    message.insert(QStringLiteral("score"), static_cast<double>(alert.confidence));
     writer_.send(message);
 }
 

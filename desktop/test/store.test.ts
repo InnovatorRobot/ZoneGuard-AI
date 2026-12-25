@@ -6,17 +6,22 @@ import type { Alert, EngineCommand, EngineMessage, Phase, Zone } from '../src/sh
 let commands: EngineCommand[];
 let alarms: [Alert, boolean][];
 let store: Store;
+let pictures: boolean;
 
 beforeEach(() => {
   vi.useFakeTimers();
   commands = [];
   alarms = [];
-  store = new Store('auto', true, {
+  pictures = false;
+  store = make([]);
+});
+const make = (alerts: Alert[]) =>
+  new Store('auto', true, { savePictures: false, keepDays: 30 }, alerts, {
     changed: () => {},
     command: (command) => commands.push(command),
     alerted: (alert, repeated) => alarms.push([alert, repeated]),
+    takePicture: () => pictures,
   });
-});
 afterEach(() => void vi.useRealTimers());
 
 const CAMERA = 'rtsp://user:secret@cam/1';
@@ -62,13 +67,13 @@ test('a fall stays in the title bar until it is acknowledged', () => {
   expect(modeOf(store.state)).toBe('alarm');
   problems(true); // a lost camera must not hide it
   expect(modeOf(store.state)).toBe('alarm');
-  store.clearAlerts();
+  store.deleteAlerts();
   expect(store.state.alerts).toHaveLength(1);
   store.acknowledge();
   expect(modeOf(store.state)).toBe('lost');
   problems(false);
   expect(modeOf(store.state)).toBe('monitoring');
-  store.clearAlerts();
+  store.deleteAlerts();
   expect(store.state.alerts).toHaveLength(0);
 });
 
@@ -91,8 +96,8 @@ test('a repeated alert sounds again but is listed once', () => {
 test('open alerts are never dropped from a long list', () => {
   run();
   fall();
-  for (let i = 0; i < 300; i++) store.testAlert();
-  expect(store.state.alerts.length).toBeLessThanOrEqual(201);
+  for (let i = 0; i < 1200; i++) store.testAlert();
+  expect(store.state.alerts.length).toBeLessThanOrEqual(1001);
   expect(store.state.alerts.at(-1)).toMatchObject({ kind: 'fall', status: 'open' });
 });
 
@@ -177,4 +182,54 @@ test('names of sources', () => {
   expect(describeSource('/home/me/clip.mp4')).toBe('clip.mp4');
   expect(describeSource('C:\\Videos\\clip.mp4')).toBe('clip.mp4');
   expect(describeSource(SHOWN)).toBe(SHOWN);
+});
+
+test('alerts from before a restart stay, but do not swallow new ones', () => {
+  run();
+  fall();
+  const before = store.state.alerts;
+  store = make(before);
+  alarms = [];
+  run();
+  expect(modeOf(store.state)).toBe('alarm'); // nobody has looked yet
+  fall(); // another Person 1 in the kitchen
+  expect(alarms.map(([, repeated]) => repeated)).toEqual([false]);
+  expect(store.state.alerts).toHaveLength(2);
+  expect(store.state.alerts[0]!.id).toBeGreaterThan(before[0]!.id);
+});
+
+test('a false alarm counts as seen and can be taken back', () => {
+  run();
+  store.testAlert();
+  fall();
+  const { id } = store.state.alerts[0]!;
+  store.markFalseAlarm(id, true);
+  expect(store.state.alerts[0]).toMatchObject({ status: 'acknowledged', falseAlarm: true });
+  expect(modeOf(store.state)).toBe('monitoring');
+  store.markFalseAlarm(id, false);
+  expect(store.state.alerts[0]).toMatchObject({ status: 'acknowledged', falseAlarm: false });
+  store.markFalseAlarm(store.state.alerts[1]!.id, true); // a test alert
+  expect(store.state.alerts[1]!.falseAlarm).toBeUndefined();
+});
+
+test('old alerts are deleted, except those nobody has seen', () => {
+  run();
+  fall(1);
+  store.acknowledge();
+  fall(2);
+  vi.advanceTimersByTime(29 * 24 * 3600 * 1000);
+  store.deleteOldAlerts();
+  expect(store.state.alerts).toHaveLength(2);
+  vi.advanceTimersByTime(2 * 24 * 3600 * 1000);
+  store.deleteOldAlerts();
+  expect(store.state.alerts.map(({ detail }) => detail)).toEqual(['Kitchen, Person 2']);
+});
+
+test('only falls and people on the ground get a picture', () => {
+  run();
+  pictures = true;
+  store.testAlert();
+  fall();
+  expect(store.state.alerts.map(({ picture }) => picture)).toEqual([true, undefined]);
+  expect(store.state.alerts[0]).toMatchObject({ source: SHOWN });
 });

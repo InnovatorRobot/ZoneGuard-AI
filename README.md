@@ -110,7 +110,15 @@ If all zones are rest or ignored areas, the rest of the frame stays monitored.
 ## Alerts and lost cameras
 
 A red bar above the video shows the latest alert until you press **Acknowledge**,
-which also stops the alarm sound. The **Alerts** tab keeps the list.
+which also stops the alarm sound.
+
+The **Alerts** tab keeps the list, in the new app also after a restart. There you can mark a false
+alarm, export everything as a table for a spreadsheet, or delete it. Alerts are
+deleted after 30 days; **Settings** changes that. Alerts that nobody has acknowledged
+stay until somebody does.
+
+**Save a picture of falls** in **Settings** also keeps one picture of each fall or
+long lying, to check later what happened. It is off until you switch it on.
 
 Alerts play an alarm sound and show a desktop notification. Use **Send test
 alert** to check that you can hear and see them on your computer.
@@ -152,9 +160,13 @@ as an alarm button.
 
 - Video is analysed on your computer and is never sent anywhere or saved. The app
   needs no account.
+- One picture per alert is saved only if you switch that on.
 - Zones, settings and the camera address, without its password, are saved in one
   file, see [Saved zones and settings](#saved-zones-and-settings).
-- The list of alerts is not saved. It is empty after a restart.
+- The new app saves alerts with their time, zone, person number, score and camera, and
+  deletes them after 30 days. They and the pictures are in `~/.config/ZoneGuard/history` on Linux.
+  Other users of the computer can't open them, but they are not encrypted. Tables you
+  export are not deleted automatically.
 - People are followed by position only. There is no face recognition.
 
 Before you film other people, tell them and ask for their consent. Don't use

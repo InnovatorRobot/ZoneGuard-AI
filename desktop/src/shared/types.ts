@@ -63,7 +63,7 @@ export type EngineMessage =
       settings: string;
       save: string;
     }
-  | { type: 'alert'; kind: 'fall' | 'ground'; person: number; zoneId: number; zone: string }
+  | { type: 'alert'; kind: 'fall' | 'ground'; person: number; zoneId: number; zone: string; score?: number }
   | { type: 'alert'; kind: 'offline' }
   | { type: 'error'; message: string };
 
@@ -86,6 +86,20 @@ export interface Alert {
   time: number;
   /** Falls and people on the ground stay open until somebody has seen them. */
   status: 'open' | 'acknowledged' | 'info';
+  /** Somebody looked and nothing had happened. */
+  falseAlarm?: boolean;
+  /** How sure the detection was, from 0 to 1. */
+  score?: number;
+  /** The camera or video, without a password. */
+  source?: string;
+  /** A picture of this moment was saved. */
+  picture?: boolean;
+}
+
+/** What is kept about alerts. */
+export interface HistoryChoice {
+  savePictures: boolean;
+  keepDays: number;
 }
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
@@ -112,6 +126,8 @@ export interface AppState {
   settingsProblem: string;
   saveProblem: string;
   alerts: Alert[];
+  history: HistoryChoice;
+  historyProblem: string;
   /** Whether this computer can show desktop notifications. */
   notifications: boolean;
   theme: ThemeChoice;
@@ -124,7 +140,10 @@ export interface Command {
   setSettings: [settings: Partial<Settings>];
   setTheme: [theme: ThemeChoice];
   acknowledge: [];
-  clearAlerts: [];
+  markFalseAlarm: [id: number, falseAlarm: boolean];
+  setHistory: [choice: Partial<HistoryChoice>];
+  deleteAlerts: [];
+  exportAlerts: [];
   testAlert: [];
   openModels: [];
   openMini: [];
@@ -146,4 +165,6 @@ export interface Api {
   onMaximized(listener: (maximized: boolean) => void): () => void;
   send<K extends keyof Command>(command: K, ...args: Command[K]): void;
   chooseVideo(): Promise<string | null>;
+  /** The saved picture of an alert as a JPEG, or null when it is gone. */
+  savedPicture(id: number): Promise<Uint8Array | null>;
 }

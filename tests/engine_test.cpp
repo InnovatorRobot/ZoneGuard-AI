@@ -159,6 +159,7 @@ TEST_F(EngineTest, SendsPicturesPeopleAndAlerts)
     startSource(whiteVideo(75));
     ASSERT_TRUE(becomes("alert", "kind", "fall"));
     EXPECT_EQ(last("alert").value("zone"), "Full frame");
+    EXPECT_NEAR(last("alert").value("score").toDouble(), 0.9, 0.01);
     ASSERT_TRUE(QTest::qWaitFor([&] {
         QJsonArray const people = lastFrame().json.value("people").toArray();
         return !people.isEmpty() && people.at(0).toObject().value("alarm").toBool();

@@ -1004,6 +1004,48 @@ input::placeholder {
   padding-top: 8px;
 }
 
+.panel-end.side-by-side {
+  flex-direction: row;
+  justify-content: center;
+}
+
+.day {
+  padding: 8px 12px 4px;
+  color: var(--text2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.saved-picture {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 32px;
+  background: var(--surface);
+}
+
+.saved-picture canvas {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 32px;
+}
+
+.saved-picture .floating {
+  height: 56px;
+  gap: 12px;
+  padding: 0 8px 0 20px;
+  border-radius: 28px;
+}
+
 .alert {
   display: flex;
   align-items: flex-start;
