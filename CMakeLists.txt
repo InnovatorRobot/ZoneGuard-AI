@@ -42,9 +42,19 @@ if(DEFINED ONNXRUNTIME_ROOT)
     set(ORT_ROOT "${ONNXRUNTIME_ROOT}")
     message(STATUS "Using ONNX Runtime from ONNXRUNTIME_ROOT=${ORT_ROOT}")
 else()
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+        message(FATAL_ERROR
+            "ONNX Runtime is only downloaded for Linux on x86-64, not for "
+            "${CMAKE_SYSTEM_NAME} on ${CMAKE_SYSTEM_PROCESSOR}. Install it yourself and set "
+            "-DONNXRUNTIME_ROOT=/path/to/onnxruntime. Other systems are not tested.")
+    endif()
+    # For another ORT_VERSION, also pass its checksum.
+    set(ORT_SHA256 "89b153af88746665909c758a06797175ae366280cbf25502c41eb5955f9a555e"
+        CACHE STRING "SHA-256 of the ONNX Runtime download")
     include(FetchContent)
     FetchContent_Declare(onnxruntime
         URL "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz"
+        URL_HASH "SHA256=${ORT_SHA256}"
     )
     FetchContent_MakeAvailable(onnxruntime)
     set(ORT_ROOT "${onnxruntime_SOURCE_DIR}")
