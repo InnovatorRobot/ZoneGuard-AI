@@ -135,4 +135,31 @@ TEST(Tracker, PoseWindowDoesNotDependOnTheFrameRate)
         }
     }
 }
+
+// Joining the closest pair first would give the right person the box of the left
+// one, so all pairs must be compared together.
+TEST(Tracker, NeighboursKeepTheirNumbers)
+{
+    auto const at = [](float left) {
+        TrackInput input{person()};
+        input.x1 = left;
+        input.x2 = left + 80.0F;
+        return input;
+    };
+    Tracker tracker{0.7F, kMaxAge * kFrameMs, 3, 30 * kFrameMs};
+    for (int i{0}; i < 5; ++i)
+    {
+        step(tracker, {at(100.0F), at(140.0F)});
+    }
+    ASSERT_EQ(tracker.tracks().size(), 2U);
+    int const left{tracker.tracks()[0].id()};
+    int const right{tracker.tracks()[1].id()};
+
+    // Both jump to the right; the left one lands closer to where the right one was.
+    step(tracker, {at(163.0F), at(125.0F)});
+    ASSERT_EQ(tracker.tracks().size(), 2U);
+    EXPECT_EQ(tracker.tracks()[0].id(), left);
+    EXPECT_EQ(tracker.tracks()[1].id(), right);
+    EXPECT_LT(tracker.tracks()[0].center().x, tracker.tracks()[1].center().x);
+}
 }  // namespace

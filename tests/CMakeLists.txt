@@ -16,6 +16,9 @@ add_executable(core_tests
     tracker_test.cpp
     duplicates_test.cpp
     detector_test.cpp
+    kalman_filter_test.cpp
+    pose_estimator_test.cpp
+    action_recognizer_test.cpp
     pipeline_test.cpp
 )
 target_compile_definitions(core_tests PRIVATE

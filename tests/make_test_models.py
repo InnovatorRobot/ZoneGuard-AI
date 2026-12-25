@@ -112,7 +112,31 @@ def action(folder, time_steps=30, label=6):
     )
 
 
+def action_probe():
+    """Scores the largest scaled coordinate and, as "Fall Down", the largest movement."""
+    save(
+        "action_probe",
+        "action",
+        [
+            helper.make_node("Split", ["points", "parts"], ["xy", "certainty"], axis=1),
+            helper.make_node("ReduceMax", ["xy"], ["reach"], keepdims=0),
+            helper.make_node("ReduceMax", ["motion"], ["speed"], keepdims=0),
+            helper.make_node("Mul", ["reach", "first"], ["a"]),
+            helper.make_node("Mul", ["speed", "last"], ["b"]),
+            helper.make_node("Add", ["a", "b"], ["scores"]),
+        ],
+        [info("points", [1, 3, 30, 14]), info("motion", [1, 2, 29, 14])],
+        [info("scores", [1, 7])],
+        [
+            const("parts", np.int64([2, 1])),
+            const("first", np.float32([[1, 0, 0, 0, 0, 0, 0]])),
+            const("last", np.float32([[0, 0, 0, 0, 0, 0, 1]])),
+        ],
+    )
+
+
 def main():
+    action_probe()
     # Pose finds nothing on an empty frame.
     detector("clean")
     pose("clean", 0.40)
