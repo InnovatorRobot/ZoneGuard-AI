@@ -4,6 +4,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -186,6 +187,9 @@ class Pipeline
     std::int32_t rate_frames_{0};
     std::int32_t slow_periods_{0};
     bool low_frame_rate_{false};
+
+    // Set ZONEGUARD_SPEED to log the time per frame, see docs/speed.md.
+    bool const log_speed_{std::getenv("ZONEGUARD_SPEED") != nullptr};
 
     mutable std::mutex zones_mutex_;
     ZoneMonitor zone_monitor_;

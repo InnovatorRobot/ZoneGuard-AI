@@ -6,6 +6,8 @@
 #include <iostream>
 #include <limits>
 
+#include "core/session.h"
+
 namespace ZoneGuardAI
 {
 namespace Core
@@ -19,9 +21,8 @@ std::string const kEmptyName{};
 
 ActionRecognizer::ActionRecognizer() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-action")
 {
-    // The action model is tiny (a 1x3x30x14 ST-GCN), so spreading it across all
-    // CPU cores adds far more thread-pool overhead than it saves. A small fixed
-    // pool keeps it fast and leaves cores free for the heavier pose model.
+    // More threads barely help one person. The pipeline runs several people at
+    // the same time instead, see docs/speed.md.
     session_options_.SetIntraOpNumThreads(2);
     // The detector, pose and action models each own a separate ONNX Runtime
     // thread pool. By default those pools spin-wait when idle, so while one
@@ -38,7 +39,7 @@ bool ActionRecognizer::load(std::string const& onnxPath)
 {
     try
     {
-        session_ = std::make_unique<Ort::Session>(env_, onnxPath.c_str(), session_options_);
+        session_ = openSession(env_, onnxPath, session_options_);
 
         std::size_t const inputCount{session_->GetInputCount()};
         if (inputCount < 2U)

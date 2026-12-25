@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <future>
 #include <iostream>
 #include <limits>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -578,24 +581,11 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         numDetections = static_cast<std::int32_t>(detections.size());
         auto const tDetect{std::chrono::steady_clock::now()};
 
-        // Advance the Kalman trackers, then append every track's predicted box
-        // to the detection list. This keeps each track's
-        // pose window filling even on frames the detector missed (so the action
-        // stops being stuck on "pending.."). removeDuplicatePeople() drops the
-        // ones that repeat a real detection.
+        // Advance the Kalman trackers, then also look where a track expects a
+        // person the detector missed. This keeps each track's pose window
+        // filling (so the action stops being stuck on "pending..").
         tracker_.predict(elapsedMs);
-        for (Track const& track : tracker_.tracks())
-        {
-            cv::Vec4f const tlbr{track.toTlbr()};
-            Detection predicted{};
-            predicted.x1    = tlbr[0];
-            predicted.y1    = tlbr[1];
-            predicted.x2    = tlbr[2];
-            predicted.y2    = tlbr[3];
-            predicted.score = 0.5F;
-            predicted.predicted = true;
-            detections.push_back(predicted);
-        }
+        addPredictedPeople(detections, tracker_.tracks());
 
         Poses poses{};
         if (pose_loaded_ && !detections.empty())
@@ -607,9 +597,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
 
         inferenceMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
 
-        // Accumulated wall time spent inside the action ONNX model this frame
-        // (one run per confirmed track with a full pose window). This is NOT
-        // part of inferenceMs above, so it is reported separately below.
+        // Time spent on the action model. Not part of inferenceMs above.
         double actionMs{0.0};
 
         if (draw)
@@ -648,13 +636,55 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             }
             fall_filter_.keepOnly(activeTrackIds);
 
+            std::vector<Track const*> visible{};
             for (Track const& track : tracker_.tracks())
             {
-                if (!track.isConfirmed() || track.timeSinceUpdate() > 0)
+                if (track.isConfirmed() && track.timeSinceUpdate() == 0)
                 {
-                    continue;
+                    visible.push_back(&track);
                 }
+            }
 
+            // Recognize the action of everyone whose pose window is full, all at
+            // the same time: one after the other, five people take much longer.
+            std::vector<ActionRecognizer::Result> actions(visible.size());
+            if (action_loaded_)
+            {
+                auto const tActStart{std::chrono::steady_clock::now()};
+                std::atomic<std::size_t> next{0U};
+                auto const work = [&]() {
+                    for (std::size_t i{next++}; i < visible.size(); i = next++)
+                    {
+                        std::deque<Pose> const poseWindow{visible[i]->poseWindow(
+                            action_recognizer_.timeSteps(), ActionRecognizer::kPoseIntervalMs)};
+                        if (!poseWindow.empty())
+                        {
+                            actions[i] = action_recognizer_.predict(poseWindow, bgr.size());
+                        }
+                    }
+                };
+                // This thread helps too, so one person needs no extra thread.
+                std::size_t const workers{std::min<std::size_t>(
+                    visible.size(), std::max(1U, std::thread::hardware_concurrency()))};
+                std::vector<std::future<void>> helpers{};
+                for (std::size_t i{1U}; i < workers; ++i)
+                {
+                    helpers.push_back(std::async(std::launch::async, work));
+                }
+                work();
+                for (std::future<void>& helper : helpers)
+                {
+                    helper.get();
+                }
+                actionMs = std::chrono::duration<double, std::milli>(
+                               std::chrono::steady_clock::now() - tActStart)
+                               .count();
+            }
+
+            for (std::size_t i{0}; i < visible.size(); ++i)
+            {
+                Track const& track{*visible[i]};
+                ActionRecognizer::Result const& action{actions[i]};
                 cv::Vec4f const box{track.toTlbr()};
 
                 // Use the box center to place the person: a fallen body is
@@ -663,47 +693,33 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 ZoneMonitor::Coverage const coverage{monitor.coverageAt(bodyPoint, bgr.size())};
                 std::vector<ZoneMonitor::Area> const& areas{coverage.areas};
 
-                // Recognize the action once a full pose window is buffered.
-                // per-track action label (default "pending..").
+                // Per-track action label, until a full pose window is buffered.
                 std::string actionLabel{"pending.."};
                 cv::Scalar actionColor{0, 255, 0};
                 FallFilter::Status fall{};
-                std::deque<Pose> const poseWindow{
-                    track.poseWindow(action_recognizer_.timeSteps(),
-                                     ActionRecognizer::kPoseIntervalMs)};
-                if (action_loaded_ && !poseWindow.empty())
+                if (action.failed || action.valid)
                 {
-                    auto const tActStart{std::chrono::steady_clock::now()};
-                    ActionRecognizer::Result const action{
-                        action_recognizer_.predict(poseWindow, bgr.size())};
-                    actionMs += std::chrono::duration<double, std::milli>(
-                                    std::chrono::steady_clock::now() - tActStart)
-                                    .count();
-                    if (action.failed || action.valid)
+                    recordStage("action", action.failed);
+                }
+                if (action.valid)
+                {
+                    actionLabel = cv::format(
+                        "%s: %.2f%%", action.name.c_str(), action.confidence * 100.0F);
+                    if (action.name == "Fall Down")
                     {
-                        recordStage("action", action.failed);
+                        actionColor = cv::Scalar(255, 0, 0);
                     }
-                    if (action.valid)
+                    else if (action.name == "Lying Down")
                     {
-                        actionLabel = cv::format("%s: %.2f%%",
-                                                 action.name.c_str(),
-                                                 action.confidence * 100.0F);
-                        if (action.name == "Fall Down")
-                        {
-                            actionColor = cv::Scalar(255, 0, 0);
-                        }
-                        else if (action.name == "Lying Down")
-                        {
-                            actionColor = cv::Scalar(255, 200, 0);
-                        }
-                        // One prediction is too noisy to act on by itself.
-                        fall = fall_filter_.update(track.id(),
-                                                   action.name,
-                                                   action.confidence,
-                                                   track.clockMs(),
-                                                   coverage.lyingIsNormal,
-                                                   fallSettings);
+                        actionColor = cv::Scalar(255, 200, 0);
                     }
+                    // One prediction is too noisy to act on by itself.
+                    fall = fall_filter_.update(track.id(),
+                                               action.name,
+                                               action.confidence,
+                                               track.clockMs(),
+                                               coverage.lyingIsNormal,
+                                               fallSettings);
                 }
 
                 // A confirmed fall or long lie inside a monitored area raises an alert.
@@ -817,16 +833,16 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
 
         updateHealth(failedStage, succeededStages);
 
-        // TEMP instrumentation: real per-stage cost. detect+pose == inferenceMs;
-        // action runs the 3rd ONNX model once per confirmed track and is extra.
-        auto const tEnd{std::chrono::steady_clock::now()};
-        double const detectMs{std::chrono::duration<double, std::milli>(tDetect - t0).count()};
-        double const poseMs{std::chrono::duration<double, std::milli>(t1 - tDetect).count()};
-        double const totalMs{std::chrono::duration<double, std::milli>(tEnd - t0).count()};
-        std::cerr << "[perf] detect=" << detectMs << "ms pose=" << poseMs
-                  << "ms action=" << actionMs
-                  << "ms postproc=" << (totalMs - detectMs - poseMs - actionMs)
-                  << "ms total=" << totalMs << "ms (n=" << numDetections << ")" << std::endl;
+        if (log_speed_)
+        {
+            auto const tEnd{std::chrono::steady_clock::now()};
+            auto const ms = [](auto from, auto to) {
+                return std::chrono::duration<double, std::milli>(to - from).count();
+            };
+            std::cerr << "[speed] detector=" << ms(t0, tDetect) << " pose=" << ms(tDetect, t1)
+                      << " action=" << actionMs << " other=" << ms(t1, tEnd) - actionMs
+                      << " total=" << ms(t0, tEnd) << " people=" << people.size() << std::endl;
+        }
     }
 
     return canvas;
