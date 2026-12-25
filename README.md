@@ -53,13 +53,6 @@ app opens, but can't start monitoring.
 Both use the same C++ detection, zones and settings. The Qt app stays until the new
 one is ready. Don't run both at once: they share one settings file.
 
-<details>
-<summary>Older demo of the Qt app, with the real models</summary>
-
-![Demo of the Qt app](assets/demo.gif)
-
-</details>
-
 ## How it works
 
 ZoneGuard builds on the original `Human-Falling-Detect-Tracks` project (person

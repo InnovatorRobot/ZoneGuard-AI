@@ -15,7 +15,7 @@ namespace Core
 /**
  * When a prediction counts as a fall, and how long it must last.
  *
- * The confidence limits are deliberately low. In assets/demo.gif the model
+ * The confidence limits are deliberately low. In an older demo video the model
  * labels a real fall with mostly 7-30 % confidence, so a usual limit such as
  * 50 % would miss it. Agreement over time does the filtering until the limits
  * can be tuned on labelled video.

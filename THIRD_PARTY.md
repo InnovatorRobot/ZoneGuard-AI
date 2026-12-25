@@ -21,8 +21,8 @@ It is not legal advice.
    original project keeps a copy of older AlphaPose code under MIT, but does not say which
    terms its trained weights have.
 2. **Person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. Ultralytics
-   says that this also covers models that you train yourself. Its weights are already
-   in this repository, in `models/onnx/detector.onnx.data`.
+   says that this also covers models that you train yourself. Its weights were in
+   this repository until December 2026 and are still in its history.
 3. **Tracking code: Deep SORT, GPL-3.0.** `kalman_filter.*` and `tracker.*` in `src/core`
    were ported from the original project, whose files are mostly the same, line by line, as
    those of Deep SORT. If the C++ version counts as derived from them, a
@@ -33,8 +33,9 @@ It is not legal advice.
    ported from it and its trained action model.
 5. **Training videos: Le2i.** The action model learned from this dataset. Its terms
    could not be confirmed; copies of it on the internet state different ones.
-6. **`assets/demo.gif`.** The source of the video in it, and whether it may be shown here, is
-   not recorded.
+6. **History of this repository.** Besides those weights, it still holds the first person
+   detector and `assets/demo.gif`, a real video of unknown origin. All three were removed
+   from the current version.
 
 ### Ways to solve them
 
@@ -50,7 +51,7 @@ It is not legal advice.
 
 | Part | Made with | Licence |
 |---|---|---|
-| Person detector (`detector.onnx`, `detector.onnx.data`) | [Ultralytics YOLO11n](https://github.com/ultralytics/ultralytics), trained on COCO | AGPL-3.0 or paid |
+| Person detector (`detector.onnx`) | [Ultralytics YOLO11n](https://github.com/ultralytics/ultralytics), trained on COCO | AGPL-3.0 or paid |
 | First person detector (`models/onnx/old/detector.onnx`) | Tiny-YOLOv3 weights of the original project | None stated. Its Python code largely matches [PyTorch-YOLOv3](https://github.com/eriklindernoren/PyTorch-YOLOv3) (GPL-3.0) |
 | Pose (`pose.onnx`) | [AlphaPose](https://github.com/MVIG-SJTU/AlphaPose) FastPose, weights from the original project | Non-commercial research only |
 | Action (`action.onnx`) | [ST-GCN](https://github.com/yysijie/st-gcn), trained by the original project on Le2i | Code BSD-2-Clause, weights: none stated |
@@ -94,7 +95,6 @@ internet; none of its code is included.
 | `assets/alarm.wav` | Made by `tools/make_alarm.py` |
 | `assets/demo-app.*`, `desktop/test/app/room.jpg` | Drawn for this project, no real people |
 | `desktop/resources/*` | Made by `desktop/tools/make-icons.mjs` |
-| `assets/demo.gif` | Real video of unknown origin, see point 6 above |
 
 ## Notice for the code ported from `SPPE/`
 

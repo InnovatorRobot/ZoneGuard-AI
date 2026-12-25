@@ -75,7 +75,8 @@ __pycache__/
 venv/
 
 # Exported models (large; regenerate via tools/export)
-models/onnx/*.onnx
+models/onnx/**/*.onnx
+models/onnx/**/*.onnx.data
 
 DesignNotes.md
 .qtcreator

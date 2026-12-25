@@ -37,8 +37,8 @@ struct Person
     double timeMs{0.0};
 };
 
-// Labels shown in assets/demo.gif while the person falls and lies on the mat,
-// read from every third GIF frame.
+// Labels the real model gave in an older demo video while the person falls and lies
+// on the mat, read from every third frame.
 Labels const kDemoFall{
     {kFall, 0.160F},    {kFall, 0.128F},    {kFall, 0.175F},    {kFall, 0.167F},
     {kFall, 0.125F},    {kSitting, 0.275F}, {kSitting, 0.273F}, {kSitting, 0.101F},
