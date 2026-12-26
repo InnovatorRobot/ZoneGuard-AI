@@ -32,7 +32,7 @@ class ActionRecognizerTest : public ::testing::Test
     // movement when that is bigger.
     void SetUp() override
     {
-        ASSERT_TRUE(
+        ASSERT_NO_THROW(
             recognizer_.load(std::string{ZONEGUARD_TEST_DATA} + "/action_probe/action.onnx"));
     }
     ActionRecognizer recognizer_{};

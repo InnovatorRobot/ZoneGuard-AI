@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "core/types.h"
+
 namespace ZoneGuardAI
 {
 namespace Core
@@ -68,6 +70,7 @@ class FallFilter
 
     /** Add one prediction made at `timeMs` and return the track's state. */
     Status const& update(std::int32_t trackId,
+                         ActionKind kind,
                          std::string const& action,
                          float confidence,
                          double timeMs,
@@ -80,16 +83,9 @@ class FallFilter
     std::size_t size() const { return tracks_.size(); }
 
  private:
-    enum class Label
-    {
-        Other,
-        Fall,
-        Lying
-    };
-
     struct Vote
     {
-        Label label{Label::Other};
+        ActionKind kind{ActionKind::Other};
         double durationMs{0.0};
     };
 
@@ -108,7 +104,7 @@ class FallFilter
 
     static bool confirmsFall(History const& history, FallSettings const& settings);
     static bool isLongLie(History& history,
-                          Label label,
+                          ActionKind kind,
                           double timeMs,
                           double elapsedMs,
                           FallSettings const& settings);

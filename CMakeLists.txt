@@ -67,6 +67,16 @@ set_target_properties(onnxruntime PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${ORT_ROOT}/include"
 )
 
+# --- Model descriptions -------------------------------------------------------
+# Built in for models that come without one, see src/core/manifest.h.
+foreach(model detector pose action)
+    set(manifest "${CMAKE_CURRENT_SOURCE_DIR}/models/onnx/${model}.manifest.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+    string(TOUPPER "${model}_MANIFEST" variable)
+    file(READ "${manifest}" ${variable})
+endforeach()
+configure_file(src/core/src/builtin_manifests.h.in generated/builtin_manifests.h @ONLY)
+
 # --- Sources ------------------------------------------------------------------
 # Qt-free vision core, shared by the app and the tests.
 add_library(zoneguard_core STATIC
@@ -83,6 +93,8 @@ add_library(zoneguard_core STATIC
     src/core/notification.h
     src/core/pipeline.h
     src/core/session.h
+    src/core/manifest.h
+    src/core/src/manifest.cpp
     src/core/src/session.cpp
     src/core/src/detector.cpp
     src/core/src/pose_estimator.cpp
@@ -100,6 +112,7 @@ target_include_directories(zoneguard_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${OpenCV_INCLUDE_DIRS}
 )
+target_include_directories(zoneguard_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(zoneguard_core PUBLIC
     ${OpenCV_LIBS}
     onnxruntime

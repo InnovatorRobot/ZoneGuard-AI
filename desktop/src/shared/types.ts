@@ -40,8 +40,14 @@ export interface FrameDetails {
 
 export type Phase = 'stopped' | 'connecting' | 'running';
 
+/** A model that cannot be used. Without a reason, the file is missing. */
+export interface ModelProblem {
+  path: string;
+  reason: string;
+}
+
 export type EngineMessage =
-  | { type: 'ready'; protocol: number; missingModels: string[] }
+  | { type: 'ready'; protocol: number; modelProblems: ModelProblem[] }
   | { type: 'alive' }
   | {
       type: 'state';
@@ -123,7 +129,7 @@ export type ThemeChoice = 'auto' | 'dark' | 'light';
 export interface AppState {
   /** Whether the background program works. */
   engine: 'starting' | 'ready' | 'restarting' | 'failed';
-  missingModels: string[];
+  modelProblems: ModelProblem[];
   phase: Phase;
   source: string;
   sourceKey: string;

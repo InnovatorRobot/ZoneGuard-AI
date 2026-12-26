@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron } from 'playwright-core';
@@ -124,7 +124,20 @@ try {
     await mode('lost');
     await text('Fall detection needs its models');
     assert(await button('Start').isDisabled());
+    await text('The file is missing');
     await shot('missing-models');
+    await app.close();
+  });
+
+  await step('a model that does not fit is explained', async () => {
+    const models = join(folder, 'swapped');
+    cpSync(resolve(root, '../tests/data/clean'), models, { recursive: true });
+    cpSync(join(models, 'pose.onnx'), join(models, 'detector.onnx'));
+    await open(models);
+    await mode('lost');
+    await text('the built-in description says 1 x 3 x 384 x 384');
+    assert(await button('Start').isDisabled());
+    await shot('wrong-model');
     await app.close();
   });
 

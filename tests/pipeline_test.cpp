@@ -335,9 +335,10 @@ TEST(PipelineModels, MissingModelsAreNamed)
 {
     Pipeline pipeline{};
     EXPECT_FALSE(pipeline.loadModels("/nonexistent"));
-    ASSERT_EQ(pipeline.missingModels().size(), 3U);
-    EXPECT_EQ(pipeline.missingModels().front(), "/nonexistent/detector.onnx");
+    ASSERT_EQ(pipeline.modelProblems().size(), 3U);
+    EXPECT_EQ(pipeline.modelProblems().front().path, "/nonexistent/detector.onnx");
+    EXPECT_EQ(pipeline.modelProblems().front().reason, "");
     EXPECT_TRUE(pipeline.loadModels(dataDir("clean")));
-    EXPECT_TRUE(pipeline.missingModels().empty());
+    EXPECT_TRUE(pipeline.modelProblems().empty());
 }
 }  // namespace

@@ -34,8 +34,11 @@ class Detector
     Detector(Detector const&)            = delete;
     Detector& operator=(Detector const&) = delete;
 
-    /** Load an ONNX model. Returns false on failure. */
-    bool load(std::string const& onnxPath);
+    /**
+     * Load an ONNX model with the sizes and limits of its manifest. Throws a
+     * ModelError when it cannot be used; then no model is loaded.
+     */
+    void load(std::string const& onnxPath);
 
     bool isLoaded() const { return session_ != nullptr; }
 
@@ -45,8 +48,7 @@ class Detector
     /** True when the last call failed inside the model (not just "found nobody"). */
     bool lastRunFailed() const { return last_run_failed_; }
 
-    // --- Tunable parameters (defaults match the manifest) ---------
-    void setInputSize(std::int32_t inputSize) { input_size_ = inputSize; }
+    // --- Tunable parameters, set by `load` ---------
     void setConfThreshold(float threshold) { conf_threshold_ = threshold; }
     void setNmsThreshold(float threshold) { nms_threshold_ = threshold; }
     void setExpand(std::int32_t expandPixels) { expand_pixels_ = expandPixels; }
@@ -64,11 +66,11 @@ class Detector
     std::string input_name_;
     std::string output_name_;
 
-    std::int32_t input_size_{384};
-    // Both limits were measured on COCO, see docs/detector-thresholds.md.
-    float conf_threshold_{0.45F};
-    float nms_threshold_{0.50F};
-    std::int32_t expand_pixels_{10};
+    // From the manifest.
+    std::int32_t input_size_{0};
+    float conf_threshold_{0.0F};
+    float nms_threshold_{0.0F};
+    std::int32_t expand_pixels_{0};
 };
 
 }  // namespace Core

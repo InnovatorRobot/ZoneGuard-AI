@@ -17,7 +17,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{1};
+constexpr int kProtocolVersion{2};
 constexpr std::size_t kMaxZones{100};
 
 QString const kStopped{QStringLiteral("stopped")};
@@ -167,14 +167,15 @@ Engine::Engine(MessageWriter::Sink sink,
     pipeline_.setZones(zones_);
     pipeline_.start();
 
-    QJsonArray missing{};
-    for (std::string const& path : pipeline_.missingModels())
+    QJsonArray problems{};
+    for (auto const& [path, reason] : pipeline_.modelProblems())
     {
-        missing.append(QString::fromStdString(path));
+        problems.append(QJsonObject{{QStringLiteral("path"), QString::fromStdString(path)},
+                                    {QStringLiteral("reason"), QString::fromStdString(reason)}});
     }
     QJsonObject ready{typed("ready")};
     ready.insert(QStringLiteral("protocol"), kProtocolVersion);
-    ready.insert(QStringLiteral("missingModels"), missing);
+    ready.insert(QStringLiteral("modelProblems"), problems);
     writer_.send(ready);
     sendSettings();
     sendProblems();
@@ -228,7 +229,7 @@ void Engine::startSource(QString source)
     }
     if (!models_ready_)
     {
-        sendState(QStringLiteral("Fall detection is unavailable: models are missing"));
+        sendState(QStringLiteral("Fall detection is unavailable: models are missing or do not fit"));
         return;
     }
     if (source.isEmpty())

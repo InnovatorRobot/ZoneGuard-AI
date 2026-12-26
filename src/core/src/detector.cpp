@@ -70,26 +70,31 @@ Detector::Detector() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-detector")
 
 Detector::~Detector() = default;
 
-bool Detector::load(std::string const& onnxPath)
+void Detector::load(std::string const& onnxPath)
 {
-    try
-    {
-        session_ = openSession(env_, onnxPath, session_options_);
+    session_.reset();
+    Manifest const manifest{onnxPath};
+    auto session = openModel(env_, onnxPath, session_options_, manifest);
 
-        Ort::AllocatorWithDefaultOptions allocator{};
-        auto inputName  = session_->GetInputNameAllocated(0, allocator);
-        auto outputName = session_->GetOutputNameAllocated(0, allocator);
-        input_name_     = inputName.get();
-        output_name_    = outputName.get();
-    }
-    catch (Ort::Exception const& error)
+    Manifest::Shape const input{manifest.inputShape(0)};
+    if (!sameShape(input, {1, 3, -1, -1}) || input[2] < 32 || input[2] != input[3])
     {
-        std::cerr << "[Detector] Failed to load '" << onnxPath << "': " << error.what()
-                  << std::endl;
-        session_.reset();
-        return false;
+        manifest.fail("must describe one square picture as input, not " + describe(input));
     }
-    return true;
+    Manifest::Shape const output{manifest.outputShape(0)};
+    if (!sameShape(output, {1, -1, 6}))
+    {
+        manifest.fail("must describe six values per box as output, not " + describe(output));
+    }
+    input_size_     = static_cast<std::int32_t>(input[2]);
+    conf_threshold_ = static_cast<float>(manifest.number("postprocessing.conf_thres", 0.0, 1.0));
+    nms_threshold_  = static_cast<float>(manifest.number("postprocessing.nms_thres", 0.0, 1.0));
+    expand_pixels_  = manifest.integer("postprocessing.expand_bb", 0, 1000);
+
+    Ort::AllocatorWithDefaultOptions allocator{};
+    input_name_  = session->GetInputNameAllocated(0, allocator).get();
+    output_name_ = session->GetOutputNameAllocated(0, allocator).get();
+    session_     = std::move(session);
 }
 
 cv::Mat Detector::resizePadding(cv::Mat const& bgr, float& scale) const

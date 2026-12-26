@@ -186,18 +186,19 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
     }
     else
     {
-        QStringList missing{};
-        for (std::string const& path : pipeline_->missingModels())
+        QStringList problems{};
+        for (auto const& [path, reason] : pipeline_->modelProblems())
         {
-            missing << QString::fromStdString(path);
+            problems << QString::fromStdString(path + ": " +
+                                               (reason.empty() ? "The file is missing" : reason));
         }
         model_problem_ =
-            tr("Fall detection is unavailable. These models could not be loaded:\n%1\n"
-               "Add the files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
-                .arg(missing.join(QLatin1Char('\n')));
+            tr("Fall detection is unavailable. These models cannot be used:\n%1\n"
+               "Add the right files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
+                .arg(problems.join(QLatin1Char('\n')));
         updateBanner();
         start_stop_button_->setEnabled(false);
-        status_label_->setText(tr("Not monitoring: models missing"));
+        status_label_->setText(tr("Not monitoring: models missing or wrong"));
     }
 
     pipeline_->setFrameCallback([this](cv::Mat const& bgrFrame,
@@ -628,13 +629,13 @@ QWidget* MainWindow::buildSettingsPage()
                 tr("Predictions below these scores are ignored. Real falls can score under "
                    "10 %, so higher values may miss them."));
     fall_confidence_spin_  = add_spin(new QSpinBox(page),
-                                     tr("Lowest \"Fall Down\" score"),
+                                     tr("Lowest score for a fall"),
                                      percent,
                                      1,
                                      100,
                                      qRound(defaults.minFallConfidence * 100.0F));
     lying_confidence_spin_ = add_spin(new QSpinBox(page),
-                                      tr("Lowest \"Lying Down\" score"),
+                                      tr("Lowest score for lying down"),
                                       percent,
                                       1,
                                       100,

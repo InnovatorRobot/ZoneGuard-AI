@@ -36,6 +36,7 @@ class ActionRecognizer
         std::string name{};
         float confidence{0.0F};
         std::int32_t classIndex{-1};
+        ActionKind kind{ActionKind::Other};
         bool valid{false};
         // True when the model itself failed, as opposed to unmet prerequisites.
         bool failed{false};
@@ -47,8 +48,11 @@ class ActionRecognizer
     ActionRecognizer(ActionRecognizer const&)            = delete;
     ActionRecognizer& operator=(ActionRecognizer const&) = delete;
 
-    /** Load an ONNX model. Returns false on failure. */
-    bool load(std::string const& onnxPath);
+    /**
+     * Load an ONNX model with the sizes and limits of its manifest. Throws a
+     * ModelError when it cannot be used; then no model is loaded.
+     */
+    void load(std::string const& onnxPath);
 
     bool isLoaded() const { return session_ != nullptr; }
 
@@ -61,9 +65,6 @@ class ActionRecognizer
 
     /** Number of pose frames required for a prediction. */
     std::int32_t timeSteps() const { return time_steps_; }
-
-    /** Class label for an index, or an empty string when out of range. */
-    std::string const& className(std::int32_t classIndex) const;
 
     /**
      * Predict the action for a single track from its pose history.
@@ -83,15 +84,11 @@ class ActionRecognizer
     std::string motion_input_name_;
     std::string output_name_;
 
-    std::int32_t time_steps_{30};
-    std::int32_t num_nodes_{14};
-    std::vector<std::string> class_names_{"Standing",
-                                          "Walking",
-                                          "Sitting",
-                                          "Lying Down",
-                                          "Stand up",
-                                          "Sit down",
-                                          "Fall Down"};
+    // From the manifest.
+    std::int32_t time_steps_{0};
+    std::int32_t num_nodes_{0};
+    std::vector<std::string> class_names_{};
+    std::vector<ActionKind> class_kinds_{};
 };
 
 }  // namespace Core

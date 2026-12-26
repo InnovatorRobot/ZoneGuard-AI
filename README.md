@@ -299,7 +299,9 @@ thread checks, clang-tidy, Python lint and the tests of the Electron app (`.gith
 - **"Fall detection is unavailable"**: the app needs `detector.onnx`, `pose.onnx`
   and `action.onnx`. They are not included in this repository yet (see issue #1);
   export them with [tools/export](tools/export/README.md). Start stays disabled until all
-  three load.
+  three load. The message says for each model whether its file is missing or why it does
+  not fit. Keep the `*.manifest.json` of a model beside it: it holds the sizes, limits and
+  class names.
 
 - If `cmake --build` fails, include the build directory explicitly:
 

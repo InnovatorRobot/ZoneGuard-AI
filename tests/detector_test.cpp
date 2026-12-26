@@ -11,7 +11,7 @@ using ZoneGuardAI::Core::Detector;
 TEST(Detector, KeepsTheBestBoxOfEachNeighbour)
 {
     Detector detector{};
-    ASSERT_TRUE(detector.load(std::string{ZONEGUARD_TEST_DATA} + "/two_people/detector.onnx"));
+    ASSERT_NO_THROW(detector.load(std::string{ZONEGUARD_TEST_DATA} + "/two_people/detector.onnx"));
     detector.setExpand(0);
 
     cv::Mat const frame(384, 384, CV_8UC3, cv::Scalar::all(255));

@@ -6,6 +6,7 @@
 
 namespace
 {
+using ZoneGuardAI::Core::ActionKind;
 using ZoneGuardAI::Core::FallFilter;
 using ZoneGuardAI::Core::FallSettings;
 using ZoneGuardAI::Core::FallState;
@@ -14,6 +15,13 @@ using Labels = std::vector<std::pair<std::string, float>>;
 std::string const kFall{"Fall Down"};
 std::string const kLying{"Lying Down"};
 std::string const kSitting{"Sitting"};
+
+ActionKind kindOf(std::string const& action)
+{
+    return action == kFall    ? ActionKind::Fall
+           : action == kLying ? ActionKind::Lying
+                              : ActionKind::Other;
+}
 
 constexpr double kFrameMs{40.0};
 
@@ -26,7 +34,7 @@ struct Person
         for (double elapsed{0.0}; elapsed < durationMs; elapsed += frameMs)
         {
             timeMs += frameMs;
-            state = filter.update(1, action, 0.9F, timeMs, resting, settings).state;
+            state = filter.update(1, kindOf(action), action, 0.9F, timeMs, resting, settings).state;
         }
         return state;
     }
@@ -58,7 +66,7 @@ int confirmedFrames(FallSettings const& settings)
     for (auto const& [action, confidence] : kDemoFall)
     {
         timeMs += kFrameMs;
-        auto const& status{filter.update(1, action, confidence, timeMs, false, settings)};
+        auto const& status{filter.update(1, kindOf(action), action, confidence, timeMs, false, settings)};
         confirmed += status.state == FallState::Fallen ? 1 : 0;
     }
     return confirmed;
@@ -156,16 +164,16 @@ TEST(FallFilter, EachFallClassHasItsOwnLimit)
     settings.minFallConfidence  = 0.2F;
     settings.minLyingConfidence = 0.6F;
     FallFilter filter{};
-    EXPECT_EQ(filter.update(1, kFall, 0.5F, 0.0, false, settings).state, FallState::Fallen);
-    EXPECT_EQ(filter.update(2, kLying, 0.5F, 0.0, false, settings).state, FallState::Normal);
-    EXPECT_EQ(filter.update(3, kLying, 0.7F, 0.0, false, settings).state, FallState::OnGround);
+    EXPECT_EQ(filter.update(1, kindOf(kFall), kFall, 0.5F, 0.0, false, settings).state, FallState::Fallen);
+    EXPECT_EQ(filter.update(2, kindOf(kLying), kLying, 0.5F, 0.0, false, settings).state, FallState::Normal);
+    EXPECT_EQ(filter.update(3, kindOf(kLying), kLying, 0.7F, 0.0, false, settings).state, FallState::OnGround);
 }
 
 TEST(FallFilter, TracksAreIndependentAndForgotten)
 {
     Person person{};
     person.feed(kFall, 320);
-    EXPECT_EQ(person.filter.update(2, "Walking", 0.9F, 0.0, false, person.settings).state,
+    EXPECT_EQ(person.filter.update(2, kindOf("Walking"), "Walking", 0.9F, 0.0, false, person.settings).state,
               FallState::Normal);
     person.filter.keepOnly({2});
     EXPECT_EQ(person.filter.size(), 1U);

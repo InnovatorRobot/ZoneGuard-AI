@@ -38,6 +38,9 @@ struct PoseKeypoint
 
 using PoseKeypoints = std::vector<PoseKeypoint>;
 
+/** 13 joints and the neck, which is added between the shoulders. */
+constexpr std::size_t kJointsPerPose{14U};
+
 struct Pose
 {
     PoseKeypoints keypoints{};
@@ -45,6 +48,14 @@ struct Pose
 };
 
 using Poses = std::vector<Pose>;
+
+/** What an action means for fall detection. */
+enum class ActionKind
+{
+    Other,
+    Fall,  // falling right now
+    Lying  // lying on the ground
+};
 
 }  // namespace Core
 }  // namespace ZoneGuardAI

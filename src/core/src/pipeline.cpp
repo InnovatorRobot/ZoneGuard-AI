@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/duplicates.h"
+#include "core/manifest.h"
 
 namespace ZoneGuardAI
 {
@@ -198,6 +199,14 @@ Pipeline::Pipeline()
     });
 }
 
+Tracker Pipeline::makeTracker() const
+{
+    TrackerSettings settings{};
+    // Remembers as many poses as the action model needs.
+    settings.historyMs = action_recognizer_.timeSteps() * ActionRecognizer::kPoseIntervalMs;
+    return Tracker{settings};
+}
+
 Pipeline::~Pipeline()
 {
     stop();
@@ -205,28 +214,36 @@ Pipeline::~Pipeline()
 
 bool Pipeline::loadModels(std::string const& modelsDir)
 {
-    std::filesystem::path const detectorPath{std::filesystem::path{modelsDir} / "detector.onnx"};
-    std::filesystem::path const posePath{std::filesystem::path{modelsDir} / "pose.onnx"};
-    std::filesystem::path const actionPath{std::filesystem::path{modelsDir} / "action.onnx"};
-
-    detector_loaded_ = detector_.load(detectorPath.string());
-    pose_loaded_     = pose_estimator_.load(posePath.string());
-    action_loaded_   = action_recognizer_.load(actionPath.string());
-
-    missing_models_.clear();
-    if (!detector_loaded_)
-    {
-        missing_models_.push_back(detectorPath.string());
-    }
-    if (!pose_loaded_)
-    {
-        missing_models_.push_back(posePath.string());
-    }
-    if (!action_loaded_)
-    {
-        missing_models_.push_back(actionPath.string());
-    }
-    return missing_models_.empty();
+    model_problems_.clear();
+    auto const load = [&](auto& model, char const* file) {
+        std::filesystem::path const path{std::filesystem::path{modelsDir} / file};
+        std::error_code ignored{};
+        std::string reason{};
+        if (std::filesystem::exists(path, ignored))
+        {
+            try
+            {
+                model.load(path.string());
+                return true;
+            }
+            catch (ModelError const& error)
+            {
+                reason = error.what();
+            }
+            catch (std::exception const& error)
+            {
+                std::cerr << "[Pipeline] '" << path.string() << "': " << error.what() << std::endl;
+                reason = "The model could not be checked";
+            }
+        }
+        model_problems_.push_back({path.string(), reason});
+        return false;
+    };
+    detector_loaded_ = load(detector_, "detector.onnx");
+    pose_loaded_     = load(pose_estimator_, "pose.onnx");
+    action_loaded_   = load(action_recognizer_, "action.onnx");
+    tracker_         = makeTracker();
+    return model_problems_.empty();
 }
 
 void Pipeline::start()
@@ -711,16 +728,17 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 {
                     actionLabel = cv::format(
                         "%s: %.2f%%", action.name.c_str(), action.confidence * 100.0F);
-                    if (action.name == "Fall Down")
+                    if (action.kind == ActionKind::Fall)
                     {
                         actionColor = kRed;
                     }
-                    else if (action.name == "Lying Down")
+                    else if (action.kind == ActionKind::Lying)
                     {
                         actionColor = kOrange;
                     }
                     // One prediction is too noisy to act on by itself.
                     fall = fall_filter_.update(track.id(),
+                                               action.kind,
                                                action.name,
                                                action.confidence,
                                                track.ageMs(),
