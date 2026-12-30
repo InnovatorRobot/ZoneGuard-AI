@@ -65,10 +65,8 @@ double closeness(cv::Vec4f const& lhs, cv::Vec4f const& rhs)
 // --- Track --------------------------------------------------------------------
 
 Track::Track(std::int32_t id, TrackInput const& first) :
-    id_{id}, motion_{boxOf(first)}
-{
-    history_.push_back({0.0, first.keypoints});
-}
+    id_{id}, motion_{boxOf(first)}, pose_{first.keypoints}
+{}
 
 void Track::advance(double elapsedMs)
 {
@@ -85,56 +83,7 @@ void Track::see(TrackInput const& person, TrackerSettings const& settings)
     missed_    = false;
     ++sightings_;
     confirmed_ = confirmed_ || sightings_ >= settings.confirmAfter;
-
-    history_.push_back({age_ms_, person.keypoints});
-    // Keep one pose at or before the start of the history to interpolate from.
-    while (history_.size() > 2U && history_[1].timeMs <= age_ms_ - settings.historyMs)
-    {
-        history_.pop_front();
-    }
-}
-
-std::deque<Pose> Track::poseWindow(std::int32_t count, double intervalMs) const
-{
-    constexpr double kToleranceMs{0.5};
-    if (count <= 0 || history_.empty() ||
-        history_.front().timeMs >
-            history_.back().timeMs - (count - 1) * intervalMs + kToleranceMs)
-    {
-        return {};
-    }
-
-    std::deque<Pose> window{};
-    std::size_t index{0};
-    for (std::int32_t i{0}; i < count; ++i)
-    {
-        double const timeMs{history_.back().timeMs - (count - 1 - i) * intervalMs};
-        while (index + 1U < history_.size() && history_[index + 1U].timeMs <= timeMs)
-        {
-            ++index;
-        }
-
-        TimedPose const& before{history_[index]};
-        Pose pose{before.pose};
-        if (index + 1U < history_.size() && timeMs > before.timeMs)
-        {
-            TimedPose const& after{history_[index + 1U]};
-            auto const weight{
-                static_cast<float>((timeMs - before.timeMs) / (after.timeMs - before.timeMs))};
-            std::size_t const joints{
-                std::min(pose.keypoints.size(), after.pose.keypoints.size())};
-            for (std::size_t joint{0}; joint < joints; ++joint)
-            {
-                PoseKeypoint& point{pose.keypoints[joint]};
-                PoseKeypoint const& next{after.pose.keypoints[joint]};
-                point.x += (next.x - point.x) * weight;
-                point.y += (next.y - point.y) * weight;
-                point.score += (next.score - point.score) * weight;
-            }
-        }
-        window.push_back(std::move(pose));
-    }
-    return window;
+    pose_      = person.keypoints;
 }
 
 // --- Tracker ------------------------------------------------------------------

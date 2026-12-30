@@ -1,4 +1,4 @@
-# Engine protocol (version 6)
+# Engine protocol (version 7)
 
 `zoneguard-engine` is ZoneGuard without a window. It owns the camera, the
 detection, the zones and `settings.json`. The Electron app in `desktop/` starts
@@ -40,12 +40,12 @@ pictures; `J` messages always arrive, in order.
 
 | `type` | Fields |
 | --- | --- |
-| `ready` | `protocol`, `modelProblems` (list of `path` and `reason`, which is empty when the file is missing), `fallModel` (whether `action.onnx` recognises falls; otherwise rules do). Always the first message. |
-| `settings` | `settings`: `cooldownSeconds`, `sound`, `desktop`, `confirmMs`, `lyingAlertMs`, `minFallScore`, `minLyingScore` |
+| `ready` | `protocol`, `modelProblems` (list of `path` and `reason`, which is empty when the file is missing). Always the first message. |
+| `settings` | `settings`: `cooldownSeconds`, `sound`, `desktop`, `confirmMs`, `lyingAlertMs` |
 | `state` | `phase` (`stopped`, `connecting`, `running`), `source`, `sourceKey`, `zones`, `error`, `ended` (a video file is finished) |
 | `zones` | `zones` as they are used now, `problem` (why the last change was refused) |
 | `problems` | `model`, `cameraLost`, `stalled` (no picture processed for 10 seconds), `slowFps` (0 if fast enough), `settings`, `save`. Empty, false or 0 means no problem. |
-| `alert` | `kind`: `fall`, `ground` (lying too long), `entry` (somebody is in a no-entry zone), `stay` (somebody is in a zone for too long), `absence` (nobody was seen in a zone for too long) or `offline` (camera lost for 30 seconds). The first five add `zoneId` and `zone`, the first four also `person`; the first two `score` as well (0 to 1) if a trained model decided. |
+| `alert` | `kind`: `fall`, `ground` (lying too long), `entry` (somebody is in a no-entry zone), `stay` (somebody is in a zone for too long), `absence` (nobody was seen in a zone for too long) or `offline` (camera lost for 30 seconds). The first five add `zoneId` and `zone`, the first four also `person`. |
 | `alive` | Sent every second. Without it the engine hangs and should be restarted. |
 | `error` | `message`: a command was not understood. |
 

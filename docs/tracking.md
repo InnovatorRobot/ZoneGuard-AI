@@ -1,8 +1,8 @@
 # Following people
 
-`src/core/tracker.*` gives everybody a number and keeps it from frame to frame. The
-action model needs the poses of about 1.2 seconds, so a person who gets a new number
-during a fall starts without a past, and the fall may be missed.
+`src/core/tracker.*` gives everybody a number and keeps it from frame to frame. A
+fall is a change within about two seconds, so a person who gets a new number during it
+could lose their past. `fall_rules.*` therefore continues somebody who vanished nearby.
 
 1. `box_motion.*` estimates where each person should be now.
 2. `pairing.*` matches those places with the people found, so that the boxes overlap as

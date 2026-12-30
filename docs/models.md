@@ -4,10 +4,8 @@
 |---|---|---|---|
 | `detector.onnx` | YOLOX-tiny | People | `python3 tools/get_models.py` |
 | `pose.onnx` | RTMPose-s | 13 joints of each person | `python3 tools/get_models.py` |
-| `action.onnx` (optional) | ST-GCN | Falls, from 1.2 seconds of poses | Not available ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)) |
 
-Without `action.onnx`, rules recognise falls, see [falls.md](falls.md). With it, the model
-decides instead.
+Rules recognise falls from the joints, see [falls.md](falls.md).
 
 Read [THIRD_PARTY.md](../THIRD_PARTY.md) before you use the models for anything but tests.
 

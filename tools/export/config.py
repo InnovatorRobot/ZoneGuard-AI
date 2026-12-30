@@ -1,7 +1,7 @@
 """Central configuration for ONNX export.
 
 Change values here when you swap a model. Every script reads from this file. The
-sizes, limits and class names are written to the manifests, which the app reads.
+sizes and limits are written to the manifests, which the app reads.
 
 This project (ZoneGuard-AI) only *reads* the original PyTorch repo. Set
 `SOURCE_REPO` to where the `Human-Falling-Detect-Tracks` checkout lives (its
@@ -97,35 +97,6 @@ POSE = {
     # The runtime keeps only joints [0] + [5:] (drops eyes & ears) -> 13 joints,
     # then appends a neck node (midpoint of shoulders) -> 14 graph nodes.
     "keep_channels": [0, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
-}
-
-
-# =============================================================================
-# 3) ACTION RECOGNIZER  (Two-Stream ST-GCN)
-# =============================================================================
-ACTION = {
-    "name": "action",
-    "weight_file": os.path.join(MODELS_DIR, "TSSTG", "tsstg-model.pth"),
-    "strategy": "spatial",
-    "class_names": [
-        "Standing",
-        "Walking",
-        "Sitting",
-        "Lying Down",
-        "Stand up",
-        "Sit down",
-        "Fall Down",
-    ],
-    # What an alert is raised for: first the class for falling, then those for lying
-    # on the ground.
-    "fall_classes": ["Fall Down", "Lying Down"],
-    "num_nodes": 14,  # 13 body joints + neck
-    "time_steps": 30,  # frames buffered per track before prediction
-    # NOTE: the motion stream is the per-frame delta of (x, y), so its time
-    # dimension is time_steps - 1 (29), NOT 30. The C++ side must build the two
-    # input tensors accordingly.
-    "pts_channels": 3,  # (x, y, score)
-    "mot_channels": 2,  # (dx, dy)
 }
 
 

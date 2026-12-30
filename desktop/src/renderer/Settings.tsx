@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppState, Settings as Values, ThemeChoice } from '../shared/types';
 import { api } from './api';
-import { Bell, BellRing, ChevronDown, ImageIcon, Monitor, Moon, Sun, Volume2, X } from './icons';
+import { Bell, BellRing, ImageIcon, Monitor, Moon, Sun, Volume2, X } from './icons';
 import { PhoneSettings } from './PhoneSettings';
 import { Button, type Choice, Choices, IconButton, NumberField, Switch } from './ui';
 
@@ -28,7 +28,6 @@ function useSpeaker(): boolean {
 
 export function Settings({ state, onClose }: { state: AppState; onClose: () => void }) {
   const { settings, history } = state;
-  const [advanced, setAdvanced] = useState(false);
   const speaker = useSpeaker();
   const set = (part: Partial<Values>) => api.send('setSettings', part);
 
@@ -93,46 +92,6 @@ export function Settings({ state, onClose }: { state: AppState; onClose: () => v
         step={1}
         onChange={(seconds) => set({ lyingAlertMs: seconds * 1000 })}
       />
-      {/* Only a trained model says how sure it is. */}
-      {state.fallModel && (
-        <>
-          <button
-            type="button"
-            className="advanced"
-            aria-expanded={advanced}
-            onClick={() => setAdvanced(!advanced)}
-          >
-            <span>Advanced</span>
-            <ChevronDown size={20} aria-hidden />
-          </button>
-          {advanced && (
-            <div className="enter">
-              <p className="hint">
-                Predictions below these scores are ignored. Real falls can score under 10 %, so higher
-                values may miss them.
-              </p>
-              <NumberField
-                label="Lowest fall score"
-                unit="%"
-                value={Math.round(settings.minFallScore * 100)}
-                min={1}
-                max={100}
-                step={1}
-                onChange={(percent) => set({ minFallScore: percent / 100 })}
-              />
-              <NumberField
-                label="Lowest lying score"
-                unit="%"
-                value={Math.round(settings.minLyingScore * 100)}
-                min={1}
-                max={100}
-                step={1}
-                onChange={(percent) => set({ minLyingScore: percent / 100 })}
-              />
-            </div>
-          )}
-        </>
-      )}
       <hr />
       <PhoneSettings state={state} />
       <hr />

@@ -24,7 +24,6 @@ add_executable(core_tests
     box_motion_test.cpp
     pairing_test.cpp
     pose_estimator_test.cpp
-    action_recognizer_test.cpp
     pipeline_test.cpp
 )
 target_compile_definitions(core_tests PRIVATE

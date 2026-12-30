@@ -17,7 +17,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{6};
+constexpr int kProtocolVersion{7};
 constexpr std::size_t kMaxZones{100};
 
 QString const kStopped{QStringLiteral("stopped")};
@@ -193,7 +193,6 @@ Engine::Engine(MessageWriter::Sink sink,
     }
     QJsonObject ready{typed("ready")};
     ready.insert(QStringLiteral("protocol"), kProtocolVersion);
-    ready.insert(QStringLiteral("fallModel"), pipeline_.usesActionModel());
     ready.insert(QStringLiteral("modelProblems"), problems);
     writer_.send(ready);
     sendSettings();
@@ -353,10 +352,6 @@ void Engine::setSettings(QJsonObject const& changes)
     Core::FallSettings& fall{settings_.fall};
     fall.confirmMs    = numberIn(changes, "confirmMs", fall.confirmMs, 0.0, 5000.0);
     fall.lyingAlertMs = numberIn(changes, "lyingAlertMs", fall.lyingAlertMs, 1000.0, 3600000.0);
-    fall.minFallConfidence = static_cast<float>(
-        numberIn(changes, "minFallScore", static_cast<double>(fall.minFallConfidence), 0.01, 1.0));
-    fall.minLyingConfidence = static_cast<float>(numberIn(
-        changes, "minLyingScore", static_cast<double>(fall.minLyingConfidence), 0.01, 1.0));
 
     applySettings();
     save_timer_->start();
@@ -391,10 +386,6 @@ void Engine::onAlert(Core::Alert const& alert)
     }
     message.insert(QStringLiteral("zoneId"), alert.zoneId);
     message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
-    if (alert.confidence > 0.0F)
-    {
-        message.insert(QStringLiteral("score"), static_cast<double>(alert.confidence));
-    }
     writer_.send(message);
 }
 
@@ -478,15 +469,11 @@ QJsonArray Engine::zonesJson() const
 
 QJsonObject Engine::settingsJson() const
 {
-    // Floats would show up as 0.05000000074505806.
-    auto const rounded = [](float value) { return std::round(value * 1000.0) / 1000.0; };
     return {{QStringLiteral("cooldownSeconds"), settings_.cooldownSeconds},
             {QStringLiteral("sound"), settings_.soundEnabled},
             {QStringLiteral("desktop"), settings_.desktopEnabled},
             {QStringLiteral("confirmMs"), settings_.fall.confirmMs},
-            {QStringLiteral("lyingAlertMs"), settings_.fall.lyingAlertMs},
-            {QStringLiteral("minFallScore"), rounded(settings_.fall.minFallConfidence)},
-            {QStringLiteral("minLyingScore"), rounded(settings_.fall.minLyingConfidence)}};
+            {QStringLiteral("lyingAlertMs"), settings_.fall.lyingAlertMs}};
 }
 
 }  // namespace Engine

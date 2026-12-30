@@ -1,21 +1,18 @@
 #include "core/pipeline.h"
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
-#include <deque>
 #include <filesystem>
-#include <future>
 #include <iostream>
-#include <limits>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "core/drawing.h"
 #include "core/duplicates.h"
 #include "core/manifest.h"
 
@@ -25,7 +22,8 @@ namespace Core
 {
 namespace
 {
-constexpr float kPoseDrawThreshold{0.05F};
+// Joints less certain than this do not count for the box of a person.
+constexpr float kMinJointScore{0.05F};
 
 std::int64_t wallClockMs()
 {
@@ -46,6 +44,9 @@ std::int32_t localMinuteOfDay()
 // Pixels between the outermost joints of a person and their box.
 constexpr float kBoxMargin{20.0F};
 
+// What the first frame stands for, whose length is unknown.
+constexpr double kFirstFrameMs{40.0};
+
 // Failed frames in a row before a model is reported as not working.
 constexpr std::int32_t kMaxFailedFrames{5};
 
@@ -57,141 +58,56 @@ constexpr double kMaxFrameStepMs{1000.0};
 // The frame rate is measured over periods of this length.
 constexpr std::int64_t kFrameRatePeriodMs{3000};
 
-// OpenCV pictures are blue, green, red.
-cv::Scalar const kGreen{0, 255, 0};
-cv::Scalar const kRed{0, 0, 255};
-cv::Scalar const kOrange{0, 200, 255};
-cv::Scalar const kBlue{255, 0, 0};
-
-// 14-node graph (13 kept COCO joints + appended neck at index 13).
-std::array<std::pair<std::int32_t, std::int32_t>, 12> const kPoseEdges{{{0, 13},
-                                                                        {1, 2},
-                                                                        {1, 3},
-                                                                        {3, 5},
-                                                                        {2, 4},
-                                                                        {4, 6},
-                                                                        {13, 7},
-                                                                        {13, 8},
-                                                                        {7, 9},
-                                                                        {8, 10},
-                                                                        {9, 11},
-                                                                        {10, 12}}};
-
-std::array<cv::Scalar, 14> const kPointColors{{cv::Scalar(0, 255, 255),
-                                               cv::Scalar(77, 255, 255),
-                                               cv::Scalar(77, 255, 204),
-                                               cv::Scalar(77, 204, 255),
-                                               cv::Scalar(191, 255, 77),
-                                               cv::Scalar(77, 191, 255),
-                                               cv::Scalar(191, 255, 77),
-                                               cv::Scalar(204, 77, 255),
-                                               cv::Scalar(77, 255, 204),
-                                               cv::Scalar(191, 77, 255),
-                                               cv::Scalar(77, 255, 191),
-                                               cv::Scalar(127, 77, 255),
-                                               cv::Scalar(77, 255, 127),
-                                               cv::Scalar(0, 255, 255)}};
-
-std::array<cv::Scalar, 12> const kLineColors{{cv::Scalar(0, 215, 255),
-                                              cv::Scalar(0, 255, 204),
-                                              cv::Scalar(0, 134, 255),
-                                              cv::Scalar(0, 255, 50),
-                                              cv::Scalar(77, 255, 222),
-                                              cv::Scalar(77, 196, 255),
-                                              cv::Scalar(77, 135, 255),
-                                              cv::Scalar(191, 255, 77),
-                                              cv::Scalar(77, 255, 77),
-                                              cv::Scalar(77, 222, 255),
-                                              cv::Scalar(255, 156, 127),
-                                              cv::Scalar(0, 127, 255)}};
-
-void drawPose(cv::Mat& canvas, Pose const& pose)
-{
-    if (pose.keypoints.size() < kPointColors.size())
-    {
-        return;
-    }
-
-    std::array<bool, 14> visible{};
-    std::array<cv::Point, 14> points{};
-
-    for (std::size_t i{0}; i < kPointColors.size(); ++i)
-    {
-        PoseKeypoint const& keypoint{pose.keypoints[i]};
-        if (keypoint.score <= kPoseDrawThreshold)
-        {
-            continue;
-        }
-
-        cv::Point const point{static_cast<std::int32_t>(keypoint.x),
-                              static_cast<std::int32_t>(keypoint.y)};
-        points[i]  = point;
-        visible[i] = true;
-
-        cv::circle(canvas, point, 3, kPointColors[i], -1, cv::LINE_AA);
-    }
-
-    for (std::size_t i{0}; i < kPoseEdges.size(); ++i)
-    {
-        auto const [startIndex, endIndex]{kPoseEdges[i]};
-        if (!visible[startIndex] || !visible[endIndex])
-        {
-            continue;
-        }
-
-        cv::line(canvas, points[startIndex], points[endIndex], kLineColors[i], 2, cv::LINE_AA);
-    }
-}
-
-// Bounding box that holds all valid keypoints, expanded by `expand` pixels.
-// Ports main.kpt2bbox. Falls back to the detector box when no keypoint is valid.
+// The tracker follows the joints, because the box of the detector jumps more.
 TrackInput toTrackInput(Detection const& detection, Pose const& pose)
 {
-    float const expand{kBoxMargin};
-    TrackInput input{};
-    input.keypoints = pose;
-    input.predicted = detection.predicted;
+    TrackInput person{};
+    person.x1         = detection.x1;
+    person.y1         = detection.y1;
+    person.x2         = detection.x2;
+    person.y2         = detection.y2;
+    person.confidence = detection.score;
+    person.predicted  = detection.predicted;
+    person.keypoints  = pose;
 
-    float minX{std::numeric_limits<float>::max()};
-    float minY{std::numeric_limits<float>::max()};
-    float maxX{std::numeric_limits<float>::lowest()};
-    float maxY{std::numeric_limits<float>::lowest()};
-
-    float scoreSum{0.0F};
-    std::int32_t validCount{0};
-    for (PoseKeypoint const& keypoint : pose.keypoints)
+    std::vector<float> across{};
+    std::vector<float> down{};
+    float certainty{0.0F};
+    for (PoseKeypoint const& joint : pose.keypoints)
     {
-        scoreSum += keypoint.score;
-        if (keypoint.score <= kPoseDrawThreshold)
+        certainty += joint.score;
+        if (joint.score > kMinJointScore)
         {
-            continue;
+            across.push_back(joint.x);
+            down.push_back(joint.y);
         }
-        minX = std::min(minX, keypoint.x);
-        minY = std::min(minY, keypoint.y);
-        maxX = std::max(maxX, keypoint.x);
-        maxY = std::max(maxY, keypoint.y);
-        ++validCount;
     }
-
-    if (validCount > 0)
+    if (!across.empty())
     {
-        input.x1 = minX - expand;
-        input.y1 = minY - expand;
-        input.x2 = maxX + expand;
-        input.y2 = maxY + expand;
-        input.confidence =
-            scoreSum / static_cast<float>(std::max<std::size_t>(1U, pose.keypoints.size()));
+        auto const [left, right] = std::minmax_element(across.begin(), across.end());
+        auto const [top, bottom] = std::minmax_element(down.begin(), down.end());
+        person.x1                = *left - kBoxMargin;
+        person.y1                = *top - kBoxMargin;
+        person.x2                = *right + kBoxMargin;
+        person.y2                = *bottom + kBoxMargin;
+        person.confidence        = certainty / static_cast<float>(pose.keypoints.size());
     }
-    else
-    {
-        input.x1         = detection.x1;
-        input.y1         = detection.y1;
-        input.x2         = detection.x2;
-        input.y2         = detection.y2;
-        input.confidence = detection.score;
-    }
+    return person;
+}
 
-    return input;
+/** For example "Person 3, falling (Kitchen)". */
+std::string describePerson(std::int32_t id,
+                           ActionKind kind,
+                           std::vector<ZoneMonitor::Area> const& alarmAreas)
+{
+    std::string text{"Person " + std::to_string(id)};
+    text += kind == ActionKind::Fall ? ", falling" : kind == ActionKind::Lying ? ", lying" : "";
+    std::string places{};
+    for (ZoneMonitor::Area const& area : alarmAreas)
+    {
+        places += (places.empty() ? "" : ", ") + area.name;
+    }
+    return places.empty() ? text : text + " (" + places + ")";
 }
 }  // namespace
 
@@ -212,14 +128,6 @@ Pipeline::Pipeline()
             callback(alert);
         }
     });
-}
-
-Tracker Pipeline::makeTracker() const
-{
-    TrackerSettings settings{};
-    // Remembers as many poses as the action model needs.
-    settings.historyMs = action_recognizer_.timeSteps() * ActionRecognizer::kPoseIntervalMs;
-    return Tracker{settings};
 }
 
 Pipeline::~Pipeline()
@@ -256,11 +164,6 @@ bool Pipeline::loadModels(std::string const& modelsDir)
     };
     detector_loaded_ = load(detector_, "detector.onnx");
     pose_loaded_     = load(pose_estimator_, "pose.onnx");
-    std::error_code ignored{};
-    action_loaded_ = std::filesystem::exists(std::filesystem::path{modelsDir} / "action.onnx",
-                                             ignored) &&
-                     load(action_recognizer_, "action.onnx");
-    tracker_         = makeTracker();
     return model_problems_.empty();
 }
 
@@ -395,7 +298,7 @@ void Pipeline::setLowFrameRateCallback(FrameRateCallback callback)
 double Pipeline::elapsedSince(std::int64_t timestampMs)
 {
     double const elapsedMs{has_last_frame_ ? static_cast<double>(timestampMs - last_frame_ms_)
-                                           : ActionRecognizer::kPoseIntervalMs};
+                                           : kFirstFrameMs};
     has_last_frame_ = true;
     last_frame_ms_  = timestampMs;
     return std::clamp(elapsedMs, 1.0, kMaxFrameStepMs);
@@ -530,7 +433,7 @@ void Pipeline::run()
 
         if (startClean)
         {
-            tracker_     = makeTracker();
+            tracker_     = Tracker{};
             fall_filter_ = FallFilter{};
             fall_rules_  = FallRules{};
             entry_filter_ = EntryFilter{};
@@ -646,7 +549,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
 
         // Move the tracks on, then also look where a track expects a
         // person the detector missed. This keeps each track's pose window
-        // filling (so the action stops being stuck on "pending..").
+        // filling, so that a fall is seen from beginning to end.
         tracker_.advance(elapsedMs);
         addPredictedPeople(detections, tracker_.tracks());
 
@@ -659,9 +562,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
         auto const t1{std::chrono::steady_clock::now()};
 
         inferenceMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
-
-        // Time spent on the action model. Not part of inferenceMs above.
-        double actionMs{0.0};
 
         if (draw)
         {
@@ -689,8 +589,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 trackInputs.push_back(toTrackInput(detections[i], poses[i]));
             }
 
-            // Without this, duplicates start new tracks, no track lives long
-            // enough to collect 30 poses and the action stays on "pending..".
+            // Without this, one person is counted twice and the numbers keep changing.
             trackInputs = removeDuplicatePeople(trackInputs);
 
             tracker_.observe(trackInputs);
@@ -712,61 +611,13 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 }
             }
 
-            // Recognize the action of everyone whose pose window is full, all at
-            // the same time: one after the other, five people take much longer.
-            std::vector<ActionRecognizer::Result> actions(visible.size());
             clock_ms_ += elapsedMs;
-            if (!action_loaded_)
+            std::vector<FallRules::Person> followed{};
+            for (Track const* const track : visible)
             {
-                std::vector<FallRules::Person> followed{};
-                for (Track const* const track : visible)
-                {
-                    followed.push_back({track->id(), track->box(), track->latestPose()});
-                }
-                std::vector<ActionKind> const kinds{
-                    fall_rules_.update(followed, clock_ms_, bgr.rows)};
-                for (std::size_t i{0}; i < visible.size(); ++i)
-                {
-                    actions[i].kind       = kinds[i];
-                    actions[i].name       = kinds[i] == ActionKind::Fall    ? "Falling"
-                                            : kinds[i] == ActionKind::Lying ? "Lying"
-                                                                            : "";
-                    actions[i].confidence = 1.0F;
-                    actions[i].valid      = true;
-                }
+                followed.push_back({track->id(), track->box(), track->latestPose()});
             }
-            else
-            {
-                auto const tActStart{std::chrono::steady_clock::now()};
-                std::atomic<std::size_t> next{0U};
-                auto const work = [&]() {
-                    for (std::size_t i{next++}; i < visible.size(); i = next++)
-                    {
-                        std::deque<Pose> const poseWindow{visible[i]->poseWindow(
-                            action_recognizer_.timeSteps(), ActionRecognizer::kPoseIntervalMs)};
-                        if (!poseWindow.empty())
-                        {
-                            actions[i] = action_recognizer_.predict(poseWindow, bgr.size());
-                        }
-                    }
-                };
-                // This thread helps too, so one person needs no extra thread.
-                std::size_t const workers{std::min<std::size_t>(
-                    visible.size(), std::max(1U, std::thread::hardware_concurrency()))};
-                std::vector<std::future<void>> helpers{};
-                for (std::size_t i{1U}; i < workers; ++i)
-                {
-                    helpers.push_back(std::async(std::launch::async, work));
-                }
-                work();
-                for (std::future<void>& helper : helpers)
-                {
-                    helper.get();
-                }
-                actionMs = std::chrono::duration<double, std::milli>(
-                               std::chrono::steady_clock::now() - tActStart)
-                               .count();
-            }
+            std::vector<ActionKind> const kinds{fall_rules_.update(followed, clock_ms_, bgr.rows)};
 
             std::int32_t const minuteOfDay{localMinuteOfDay()};
             std::vector<cv::Point2f> feet{};
@@ -831,7 +682,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                         alert.type        = AlertType::Absence;
                         alert.zoneId      = zone.id;
                         alert.zoneName    = zone.name;
-                        alert.action      = "Nobody";
                         alert.timestampMs = wallClockMs();
                         notifier_.notify(alert);
                     }
@@ -841,50 +691,23 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             for (std::size_t i{0}; i < visible.size(); ++i)
             {
                 Track const& track{*visible[i]};
-                ActionRecognizer::Result const& action{actions[i]};
                 cv::Vec4f const box{track.box()};
 
                 // Use the box center to place the person: a fallen body is
                 // horizontal, so its bottom edge is a poor proxy.
-                cv::Point2f const bodyPoint{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F};
+                // Part of the body can be outside the picture, where no zone reaches.
+                cv::Point2f const bodyPoint{
+                    std::clamp((box[0] + box[2]) * 0.5F, 0.0F, static_cast<float>(bgr.cols)),
+                    std::clamp((box[1] + box[3]) * 0.5F, 0.0F, static_cast<float>(bgr.rows))};
                 ZoneMonitor::Coverage const coverage{monitor.coverageAt(bodyPoint, bgr.size())};
                 std::vector<ZoneMonitor::Area> const& areas{coverage.areas};
 
-                // Per-track action label, until a full pose window is buffered.
-                std::string actionLabel{action_loaded_ ? "pending.." : ""};
-                cv::Scalar actionColor{kGreen};
-                FallFilter::Status fall{};
-                if (action_loaded_ && (action.failed || action.valid))
-                {
-                    recordStage("action", action.failed);
-                }
-                if (action.valid)
-                {
-                    actionLabel = action_loaded_ ? cv::format("%s: %.2f%%",
-                                                              action.name.c_str(),
-                                                              action.confidence * 100.0F)
-                                                 : action.name;
-                    if (action.kind == ActionKind::Fall)
-                    {
-                        actionColor = kRed;
-                    }
-                    else if (action.kind == ActionKind::Lying)
-                    {
-                        actionColor = kOrange;
-                    }
-                    // One prediction is too noisy to act on by itself.
-                    fall = fall_filter_.update(track.id(),
-                                               action.kind,
-                                               action.name,
-                                               action.confidence,
-                                               track.ageMs(),
-                                               coverage.lyingIsNormal,
-                                               fallSettings);
-                }
+                // One picture is too noisy to act on by itself.
+                FallState const fall{fall_filter_.update(
+                    track.id(), kinds[i], track.ageMs(), coverage.lyingIsNormal, fallSettings)};
 
                 // A confirmed fall or long lie inside a monitored area raises an alert.
-                bool const isDown{!areas.empty() && (fall.state == FallState::Fallen ||
-                                                     fall.state == FallState::OnGround)};
+                bool const isDown{!areas.empty() && (fall == FallState::Fallen || fall == FallState::OnGround)};
 
                 // So does entering a no-entry zone, once per visit.
                 std::vector<ZoneMonitor::Area> const forbidden{
@@ -939,10 +762,8 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                              (box[3] - box[1]) / frameHeight},
                                   isAlert});
 
-                std::string areaNames{};
                 for (ZoneMonitor::Area const& area : alarmAreas)
                 {
-                    areaNames += (areaNames.empty() ? "" : ", ") + area.name;
                     alarmZoneIds.push_back(area.zoneId);
                 }
 
@@ -957,15 +778,11 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 if (isDown)
                 {
                     // Raise a (debounced) notification for every zone the person is in.
-                    alert.type       = (fall.state == FallState::Fallen) ? AlertType::Fall
-                                                                         : AlertType::PersonOnGround;
-                    alert.action     = fall.action;
-                    alert.confidence = action_loaded_ ? fall.confidence : 0.0F;
+                    alert.type = (fall == FallState::Fallen) ? AlertType::Fall
+                                                             : AlertType::PersonOnGround;
                     std::for_each(areas.begin(), areas.end(), notify);
                 }
-                alert.type       = AlertType::Entry;
-                alert.action     = "Entered";
-                alert.confidence = 0.0F;
+                alert.type = AlertType::Entry;
                 for (ZoneMonitor::Area const& area : forbidden)
                 {
                     if (std::find(entered.begin(), entered.end(), area.zoneId) != entered.end())
@@ -974,8 +791,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     }
                 }
 
-                alert.type   = AlertType::LongStay;
-                alert.action = "Stayed";
+                alert.type = AlertType::LongStay;
                 for (ZoneMonitor::Area const& area : limited[i])
                 {
                     if (stay_filter_.hasJustReached(track.id(), area.zoneId))
@@ -984,70 +800,15 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     }
                 }
 
-                if (!draw)
+                if (draw)
                 {
-                    continue;
+                    Core::draw(canvas,
+                               {box,
+                                track.latestPose(),
+                                describePerson(track.id(), kinds[i], alarmAreas),
+                                kinds[i],
+                                isAlert});
                 }
-
-                cv::rectangle(
-                    canvas,
-                    cv::Point(static_cast<std::int32_t>(box[0]), static_cast<std::int32_t>(box[1])),
-                    cv::Point(static_cast<std::int32_t>(box[2]), static_cast<std::int32_t>(box[3])),
-                    isAlert ? kRed : kGreen,
-                    2);
-                if (isAlert)
-                {
-                    cv::putText(canvas,
-                                cv::format("ALERT: %s", areaNames.c_str()),
-                                cv::Point(static_cast<std::int32_t>(box[0]),
-                                          static_cast<std::int32_t>(box[1]) - 8),
-                                cv::FONT_HERSHEY_COMPLEX,
-                                0.5,
-                                kRed,
-                                2);
-                }
-
-                cv::Point2f const trackCenter{(box[0] + box[2]) / 2.0F, (box[1] + box[3]) / 2.0F};
-                cv::putText(canvas,
-                            cv::format("ID %d", track.id()),
-                            cv::Point(static_cast<std::int32_t>(trackCenter.x),
-                                      static_cast<std::int32_t>(trackCenter.y)),
-                            cv::FONT_HERSHEY_COMPLEX,
-                            0.5,
-                            kBlue,
-                            2);
-
-                cv::putText(canvas,
-                            actionLabel,
-                            cv::Point(static_cast<std::int32_t>(box[0]) + 5,
-                                      static_cast<std::int32_t>(box[1]) + 15),
-                            cv::FONT_HERSHEY_COMPLEX,
-                            0.4,
-                            actionColor,
-                            1);
-
-                drawPose(canvas, track.latestPose());
-            }
-        }
-        else if (draw)
-        {
-            for (Detection const& detection : detections)
-            {
-                cv::rectangle(canvas,
-                              cv::Point(static_cast<std::int32_t>(detection.x1),
-                                        static_cast<std::int32_t>(detection.y1)),
-                              cv::Point(static_cast<std::int32_t>(detection.x2),
-                                        static_cast<std::int32_t>(detection.y2)),
-                              kGreen,
-                              2);
-                cv::putText(canvas,
-                            cv::format("person %.0f%%", detection.score * 100.0F),
-                            cv::Point(static_cast<std::int32_t>(detection.x1) + 3,
-                                      static_cast<std::int32_t>(detection.y1) - 5),
-                            cv::FONT_HERSHEY_SIMPLEX,
-                            0.5,
-                            kGreen,
-                            1);
             }
         }
 
@@ -1060,7 +821,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 return std::chrono::duration<double, std::milli>(to - from).count();
             };
             std::cerr << "[speed] detector=" << ms(t0, tDetect) << " pose=" << ms(tDetect, t1)
-                      << " action=" << actionMs << " other=" << ms(t1, tEnd) - actionMs
+                      << " other=" << ms(t1, tEnd)
                       << " total=" << ms(t0, tEnd) << " people=" << people.size() << std::endl;
         }
     }

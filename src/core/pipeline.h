@@ -13,7 +13,6 @@
 
 #include <opencv2/opencv.hpp>
 
-#include "core/action_recognizer.h"
 #include "core/detector.h"
 #include "core/absence_filter.h"
 #include "core/entry_filter.h"
@@ -45,8 +44,6 @@ struct Person
  * dropped instead of piling up. For each processed frame it runs the person
  * detector + pose estimator + tracker, draws the results, and publishes outputs
  * via callbacks.
- *
- * Later milestones extend `process` with action recognition and zone checks.
  */
 class Pipeline
 {
@@ -70,8 +67,7 @@ class Pipeline
     /**
      * Load models. `modelsDir` holds detector.onnx etc. Only before start().
      *
-     * Returns whether monitoring can start. The action model is optional: without
-     * it, `FallRules` recognise falls.
+     * Returns whether monitoring can start.
      */
     bool loadModels(std::string const& modelsDir);
 
@@ -83,9 +79,6 @@ class Pipeline
 
     /** The models that could not be used in the last loadModels(). */
     std::vector<ModelProblem> const& modelProblems() const { return model_problems_; }
-
-    /** Whether a trained model recognises falls. It says how sure it is, rules do not. */
-    bool usesActionModel() const { return action_loaded_; }
 
     void start();
     void stop();
@@ -189,10 +182,7 @@ class Pipeline
     bool detector_loaded_{false};
     PoseEstimator pose_estimator_;
     bool pose_loaded_{false};
-    ActionRecognizer action_recognizer_;
-    Tracker makeTracker() const;
     Tracker tracker_{};
-    bool action_loaded_{false};
     std::vector<ModelProblem> model_problems_{};
 
     // Worker-thread only: consecutive failed frames and the reported state.

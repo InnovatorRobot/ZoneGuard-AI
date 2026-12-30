@@ -30,7 +30,7 @@ const SHOWN = 'rtsp://***@cam/1';
 
 const send = (message: EngineMessage) => store.onEngineMessage(message);
 const ready = (modelProblems: ModelProblem[] = []) =>
-  send({ type: 'ready', protocol: 6, fallModel: false, modelProblems });
+  send({ type: 'ready', protocol: 7, modelProblems });
 const phase = (value: Phase, more: { error?: string; ended?: boolean; zones?: Zone[] } = {}) =>
   send({
     type: 'state',

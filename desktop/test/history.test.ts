@@ -85,10 +85,10 @@ test('only old pictures without an alert are cleaned up', () => {
 test('the exported table', () => {
   const time = new Date(2026, 0, 2, 3, 4, 5).getTime();
   const csv = toCsv([
-    alert(1, { time, detail: '=1+1, "x"', score: 0.123, source: 'Camera 0', falseAlarm: true }),
+    alert(1, { time, detail: '=1+1, "x"', source: 'Camera 0', falseAlarm: true }),
   ]);
   expect(csv.split('\r\n')[1]).toBe(
-    `"2026-01-02 03:04:05","Fall detected","'=1+1, ""x""","Camera 0","12 %","False alarm"`,
+    `"2026-01-02 03:04:05","Fall detected","'=1+1, ""x""","Camera 0","False alarm"`,
   );
 });
 

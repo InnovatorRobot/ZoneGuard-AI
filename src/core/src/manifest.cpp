@@ -24,8 +24,7 @@ Manifest::Manifest(std::string const& onnxPath)
     if (!own)
     {
         std::map<std::string, char const*> const builtIn{{"detector", kDetectorManifest},
-                                                         {"pose", kPoseManifest},
-                                                         {"action", kActionManifest}};
+                                                         {"pose", kPoseManifest}};
         auto const found = builtIn.find(name);
         if (found == builtIn.end())
         {
@@ -104,30 +103,6 @@ std::vector<std::int32_t> Manifest::integers(std::string const& path) const
             fail("needs whole numbers for \"" + path + "\"");
         }
         values.push_back(static_cast<int>(item));
-    }
-    return values;
-}
-
-std::string Manifest::text(std::string const& path) const
-{
-    cv::FileNode const node{find(path)};
-    if (!node.isString())
-    {
-        fail("needs a text for \"" + path + "\"");
-    }
-    return node.string();
-}
-
-std::vector<std::string> Manifest::texts(std::string const& path) const
-{
-    std::vector<std::string> values{};
-    for (cv::FileNode const item : find(path))
-    {
-        if (!item.isString())
-        {
-            fail("needs texts for \"" + path + "\"");
-        }
-        values.push_back(item.string());
     }
     return values;
 }

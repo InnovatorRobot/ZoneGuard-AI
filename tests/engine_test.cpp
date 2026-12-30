@@ -104,18 +104,21 @@ class EngineTest : public ::testing::Test
         return QTest::qWaitFor([&] { return last(type).value(key) == value; }, 20000);
     }
 
-    /** A white video, in which the test models see somebody falling. */
-    QString whiteVideo(int frames)
+    /** A video in which the test models see somebody stand and then fall. */
+    QString fallVideo(int frames)
     {
-        QString const path{directory_.filePath("white.avi")};
+        QString const path{directory_.filePath("fall.avi")};
         cv::VideoWriter writer{path.toStdString(),
                                cv::VideoWriter::fourcc('M', 'J', 'P', 'G'),
                                25.0,
                                cv::Size(384, 384)};
         EXPECT_TRUE(writer.isOpened());
+        cv::Mat const standing(384, 384, CV_8UC3, cv::Scalar::all(255));
+        cv::Mat lying(384, 384, CV_8UC3, cv::Scalar::all(100));
+        lying.rowRange(0, 16) = cv::Scalar::all(255);
         for (int i{0}; i < frames; ++i)
         {
-            writer.write(cv::Mat(384, 384, CV_8UC3, cv::Scalar::all(255)));
+            writer.write(i < 15 ? standing : lying);
         }
         return path;
     }
@@ -156,10 +159,9 @@ TEST_F(EngineTest, ReportsMissingModelsAndRefusesToStart)
 TEST_F(EngineTest, SendsPicturesPeopleAndAlerts)
 {
     open();
-    startSource(whiteVideo(75));
+    startSource(fallVideo(75));
     ASSERT_TRUE(becomes("alert", "kind", "fall"));
     EXPECT_EQ(last("alert").value("zone"), "Full frame");
-    EXPECT_NEAR(last("alert").value("score").toDouble(), 0.9, 0.01);
     ASSERT_TRUE(QTest::qWaitFor([&] {
         QJsonArray const people = lastFrame().json.value("people").toArray();
         return !people.isEmpty() && people.at(0).toObject().value("alarm").toBool();
@@ -171,8 +173,10 @@ TEST_F(EngineTest, SendsPicturesPeopleAndAlerts)
     EXPECT_EQ(picture.size(), cv::Size(384, 384));
     // The app draws boxes and names itself, so the picture has none.
     double darkest{0.0};
-    cv::minMaxLoc(picture.reshape(1), &darkest);
-    EXPECT_GT(darkest, 250.0);
+    double brightest{0.0};
+    cv::minMaxLoc(picture.rowRange(32, 384).reshape(1), &darkest, &brightest);
+    EXPECT_GT(darkest, 85.0);
+    EXPECT_LT(brightest, 115.0);
 
     ASSERT_TRUE(QTest::qWaitFor([&] { return last("state").value("ended").toBool(); }, 20000));
     EXPECT_EQ(last("state").value("phase"), "stopped");
@@ -225,7 +229,7 @@ TEST_F(EngineTest, SettingsStayWithinTheirLimitsAndAreSaved)
     EXPECT_EQ(settings.value("lyingAlertMs"), 25000);
     EXPECT_EQ(settings.value("cooldownSeconds"), 600);
     EXPECT_EQ(settings.value("sound"), false);
-    EXPECT_EQ(settings.value("minFallScore"), 0.05);
+    EXPECT_EQ(settings.value("confirmMs"), 200);
 }
 
 TEST_F(EngineTest, PasswordsStayInside)
@@ -272,7 +276,7 @@ TEST_F(EngineTest, PasswordsStayInside)
 TEST_F(EngineTest, ReportsALostCameraUntilItWorksAgain)
 {
     open();
-    startSource(whiteVideo(500));
+    startSource(fallVideo(500));
     ASSERT_TRUE(becomes("state", "phase", "running"));
     emit source_->connectionLost();
     ASSERT_TRUE(becomes("problems", "cameraLost", true));
@@ -292,7 +296,7 @@ TEST_F(EngineTest, ReportsWhenNoPicturesArrive)
 {
     open();
     engine_->setStallTimeoutMs(-1);  // every picture is too late
-    startSource(whiteVideo(200));
+    startSource(fallVideo(200));
     ASSERT_TRUE(becomes("problems", "stalled", true));
     engine_->setStallTimeoutMs(60000);
     ASSERT_TRUE(becomes("problems", "stalled", false));

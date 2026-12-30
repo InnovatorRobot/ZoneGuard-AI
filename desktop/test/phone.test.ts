@@ -35,7 +35,6 @@ const alert = (more: Partial<Alert> = {}): Alert => ({
   status: 'open',
   source: 'rtsp://***@192.168.1.20/1',
   picture: true,
-  score: 0.4,
   ...more,
 });
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);

@@ -28,8 +28,6 @@ export interface Settings {
   desktop: boolean;
   confirmMs: number;
   lyingAlertMs: number;
-  minFallScore: number;
-  minLyingScore: number;
 }
 
 export interface Person {
@@ -57,7 +55,7 @@ export interface ModelProblem {
 }
 
 export type EngineMessage =
-  | { type: 'ready'; protocol: number; fallModel: boolean; modelProblems: ModelProblem[] }
+  | { type: 'ready'; protocol: number; modelProblems: ModelProblem[] }
   | { type: 'alive' }
   | {
       type: 'state';
@@ -79,7 +77,7 @@ export type EngineMessage =
       settings: string;
       save: string;
     }
-  | { type: 'alert'; kind: 'fall' | 'ground' | 'entry' | 'stay'; person: number; zoneId: number; zone: string; score?: number }
+  | { type: 'alert'; kind: 'fall' | 'ground' | 'entry' | 'stay'; person: number; zoneId: number; zone: string }
   | { type: 'alert'; kind: 'absence'; zoneId: number; zone: string }
   | { type: 'alert'; kind: 'offline' }
   | { type: 'error'; message: string };
@@ -105,8 +103,6 @@ export interface Alert {
   status: 'open' | 'acknowledged' | 'info';
   /** Somebody looked and nothing had happened. */
   falseAlarm?: boolean;
-  /** How sure the detection was, from 0 to 1. */
-  score?: number;
   /** The camera or video, without a password. */
   source?: string;
   /** A picture of this moment was saved. */
@@ -140,8 +136,6 @@ export type ThemeChoice = 'auto' | 'dark' | 'light';
 export interface AppState {
   /** Whether the background program works. */
   engine: 'starting' | 'ready' | 'restarting' | 'failed';
-  /** Whether a trained model recognises falls. Otherwise rules do. */
-  fallModel: boolean;
   modelProblems: ModelProblem[];
   phase: Phase;
   source: string;

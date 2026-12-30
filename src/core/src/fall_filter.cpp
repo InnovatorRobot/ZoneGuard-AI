@@ -10,13 +10,13 @@ namespace Core
 {
 namespace
 {
-// Time the first prediction of a track stands for: one frame at 25 FPS.
+// Time the first picture of a track stands for: one frame at 25 FPS.
 constexpr double kFirstVoteMs{40.0};
 
-// At a low frame rate one prediction must not stand for a long time.
+// At a low frame rate one picture must not stand for a long time.
 constexpr double kMaxVoteMs{200.0};
 
-// Predictions kept even when they span more than the window, unless alerts are
+// Pictures kept even when they span more than the window, unless alerts are
 // immediate.
 constexpr std::size_t kMinVotes{3};
 
@@ -36,12 +36,12 @@ bool FallFilter::confirmsFall(History const& history, FallSettings const& settin
         count += (vote.kind != ActionKind::Other) ? 1 : 0;
     }
 
-    if (history.status.state == FallState::Fallen && count > 0 &&
+    if (history.state == FallState::Fallen && count > 0 &&
         (fallMs + lyingMs) * 2.0 >= settings.confirmMs)
     {
         return true;
     }
-    // Whatever the frame rate, one prediction is only enough without a delay.
+    // Whatever the frame rate, one picture is only enough without a delay.
     std::int32_t const required{settings.confirmMs <= 0.0 ? 1 : 2};
     return count >= required && fallMs > 0.0 && fallMs + lyingMs >= settings.confirmMs &&
            fallMs * 2.0 >= settings.confirmMs;
@@ -74,35 +74,25 @@ bool FallFilter::isLongLie(History& history,
         return false;
     }
     double const durationMs{timeMs - history.groundStartMs};
-    // The model often mixes in "Sitting", so half of the time is enough.
+    // Other answers are often mixed in, so half of the time is enough.
     return durationMs >= settings.lyingAlertMs && history.groundMs * 2.0 >= durationMs;
 }
 
-FallFilter::Status const& FallFilter::update(std::int32_t trackId,
-                                             ActionKind kind,
-                                             std::string const& action,
-                                             float confidence,
-                                             double timeMs,
-                                             bool lyingIsNormal,
-                                             FallSettings const& settings)
+FallState FallFilter::update(std::int32_t trackId,
+                             ActionKind kind,
+                             double timeMs,
+                             bool lyingIsNormal,
+                             FallSettings const& settings)
 {
     History& history{tracks_[trackId]};
-    Status& status{history.status};
-
     double const elapsedMs{history.lastMs < 0.0 ? kFirstVoteMs
                                                 : std::max(0.0, timeMs - history.lastMs)};
     history.lastMs = timeMs;
 
-    bool const counts{(kind == ActionKind::Fall && confidence >= settings.minFallConfidence) ||
-                      (kind == ActionKind::Lying && confidence >= settings.minLyingConfidence &&
-                       !lyingIsNormal)};
-    kind = counts ? kind : ActionKind::Other;
-    if (counts)
+    if (kind == ActionKind::Lying && lyingIsNormal)
     {
-        status.action     = action;
-        status.confidence = confidence;
+        kind = ActionKind::Other;
     }
-
     history.votes.push_back({kind, std::min(elapsedMs, kMaxVoteMs)});
     double totalMs{0.0};
     for (Vote const& vote : history.votes)
@@ -124,11 +114,11 @@ FallFilter::Status const& FallFilter::update(std::int32_t trackId,
 
     if (confirmsFall(history, settings))
     {
-        status.state = FallState::Fallen;
+        history.state = FallState::Fallen;
     }
     else if (longLie)
     {
-        status.state = FallState::OnGround;
+        history.state = FallState::OnGround;
     }
     else
     {
@@ -136,9 +126,9 @@ FallFilter::Status const& FallFilter::update(std::int32_t trackId,
             std::any_of(history.votes.begin(), history.votes.end(), [](Vote const& vote) {
                 return vote.kind != ActionKind::Other;
             })};
-        status.state = anyVote ? FallState::Suspected : FallState::Normal;
+        history.state = anyVote ? FallState::Suspected : FallState::Normal;
     }
-    return status;
+    return history.state;
 }
 
 void FallFilter::keepOnly(std::vector<std::int32_t> const& activeTrackIds)

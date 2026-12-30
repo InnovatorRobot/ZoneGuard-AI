@@ -1,5 +1,5 @@
-// Drives the real app with the real engine and stand-in models, which see one
-// person falling in the middle of every bright picture. Needs ../build:
+// Drives the real app with the real engine and stand-in models. They see somebody
+// standing in the bright picture of the room and lying in the dim one. Needs ../build:
 //   npm run test:app            (without a screen: xvfb-run -a npm run test:app)
 // With ZONEGUARD_APP=/opt/ZoneGuard/zoneguard it tests the installed app instead:
 //   ZONEGUARD_APP=... node test/app/run.mjs
@@ -21,14 +21,16 @@ const engine = resolve(process.env.ZONEGUARD_ENGINE ?? join(root, '../build/zone
 assert(installed || existsSync(engine), `Build the engine first, it is not at ${engine}`);
 mkdirSync(output, { recursive: true });
 
-const picture = readFileSync(join(here, 'room.jpg'));
-const video = (name, seconds) => {
+const standing = readFileSync(join(here, 'room.jpg'));
+const lying = readFileSync(join(here, 'room-dim.jpg'));
+/** Somebody who falls after a while, or never. */
+const video = (name, seconds, fallsAfter = 1) => {
   const path = join(folder, name);
-  writeFileSync(path, makeAvi(picture, { width: 756, height: 568, fps: 25, frames: seconds * 25 }));
+  writeFileSync(path, makeAvi((number) => (number < fallsAfter * 25 ? standing : lying), { width: 756, height: 568, fps: 25, frames: seconds * 25 }));
   return path;
 };
 const long = video('living-room.avi', 300);
-const pool = video('pool.avi', 60);
+const calm = video('pool.avi', 60, Infinity);
 const short = video('short.avi', 3);
 
 // Chromium's sandbox does not work as root. On GitHub's computers it only works
@@ -130,16 +132,13 @@ try {
     await app.close();
   });
 
-  await step('without the fall model it monitors with rules, and a standing person raises no alert', async () => {
-    const models = join(folder, 'no-action');
-    cpSync(resolve(root, '../tests/data/clean'), models, { recursive: true });
-    rmSync(join(models, 'action.onnx'));
-    await open(models);
-    await start(long);
+  await step('somebody who only stands there raises no alert', async () => {
+    await open();
+    await start(calm);
     await mode('monitoring');
+    await page.locator('.person').waitFor();
     await page.waitForTimeout(6000);
     await mode('monitoring');
-    await shot('no-action');
     await app.close();
   });
 
@@ -262,8 +261,8 @@ try {
     await shot('crossing');
     await button('Undo').click();
     await drag(1, 0.95, 0.1);
-    await drag(2, 0.95, 0.95);
-    await drag(3, 0.05, 0.95); // now the person is inside
+    await drag(2, 0.95, 0.995);
+    await drag(3, 0.05, 0.995); // now the person is inside
     await click(0.3, 0.1);
     assert.equal(await page.locator('.handle').count(), 5);
     await page.locator('.handle').nth(1).click({ button: 'right' });
@@ -424,7 +423,7 @@ try {
     await eventually(() => existsSync(table), 'the table was written');
     const rows = readFileSync(table, 'utf8').trim().split('\r\n');
     assert(rows.length > 3);
-    assert(rows.some((row) => /"Fall detected","Window, Person \d+","living-room.avi","90 %"/.test(row)), rows.join('\n'));
+    assert(rows.some((row) => /"Fall detected","Window, Person \d+","living-room.avi"/.test(row)), rows.join('\n'));
     await button('Delete all').click(); // answered with Cancel
     await page.waitForTimeout(300);
     assert(pictures().length > 0);
@@ -437,11 +436,11 @@ try {
     await app.close();
   });
 
-  await step('no-entry zones with times and time limits, without the fall model', async () => {
+  await step('no-entry zones with times, time limits and absence', async () => {
     const minute = 60_000;
     const at = (offset) => new Date(Date.now() + offset).toTimeString().slice(0, 5);
-    await open(join(folder, 'no-action'));
-    await start(pool);
+    await open();
+    await start(calm);
     await mode('monitoring');
     await page.getByRole('radio', { name: 'Zones' }).click();
     await page.locator('.person').waitFor(); // else there is no picture to draw on

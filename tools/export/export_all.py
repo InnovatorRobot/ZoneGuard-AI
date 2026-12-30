@@ -1,4 +1,4 @@
-"""Export all three models.
+"""Export both models.
 
     python -m tools.export.export_all
 
@@ -11,7 +11,7 @@ import importlib
 import sys
 import traceback
 
-STEPS = ("detector", "pose", "action")
+STEPS = ("detector", "pose")
 
 
 def main():

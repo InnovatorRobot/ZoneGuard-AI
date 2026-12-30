@@ -9,9 +9,9 @@ It is not legal advice.
 | Use | Allowed? |
 |---|---|
 | Non-commercial research on your own | Nothing found that forbids it |
-| Any other private use, for example watching over a relative | Not clear, because of the training data of the pose model and point 3 |
+| Any other private use, for example watching over a relative | Not clear, because of the training data of the pose model |
 | Publishing the trained models | Not before the open points below are solved |
-| Selling ZoneGuard, or using it in a business | **Not with the current pose model** before point 1 is solved, and the code ported from the original project needs its author's permission |
+| Selling ZoneGuard, or using it in a business | **Not with the current pose model** before point 1 is solved |
 
 ## Open points
 
@@ -23,24 +23,21 @@ It is not legal advice.
 2. **Earlier person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. The app no
    longer uses it. Its weights were in this repository until December 2026 and are still
    in its history; the training and export scripts in `tools/export` still need Ultralytics.
-3. **Original project: no licence.** The app no longer needs its fall model, but still has
-   code from it. `Human-Falling-Detect-Tracks` does not state one. Without a
-   licence, nobody but its author may copy or change it. This concerns the parts
-   ported from it and its trained action model.
-4. **Training videos: Le2i.** The action model learned from this dataset. Its terms
-   could not be confirmed; copies of it on the internet state different ones.
-5. **History of this repository.** Besides those weights, it still holds the first person
-   detector, `assets/demo.gif`, a real video of unknown origin, the earlier pose
-   code from the original project, and the earlier tracking code, which came from [Deep SORT](https://github.com/nwojke/deep_sort) (GPL-3.0). All
+3. **Original project: no licence.** `Human-Falling-Detect-Tracks`, on which ZoneGuard was
+   first based, does not state one. Its fall model and the code that was ported from it
+   were removed or written anew, but not by somebody who had never seen the old code. The
+   order of the steps (find people, find their joints, follow them, recognise falls) is
+   still the same. `tools/export` can still export its pose model.
+4. **History of this repository.** Besides those weights, it still holds the first person
+   detector, `assets/demo.gif`, a real video of unknown origin, the earlier code
+   from the original project, and the earlier tracking code, which came from [Deep SORT](https://github.com/nwojke/deep_sort) (GPL-3.0). All
    were removed from the current version. The new tracking code (`tracker.*`,
    `box_motion.*` and `pairing.*` in `src/core`) was designed and written anew, but not by
    somebody who had never seen the old code.
 
 ### Ways to solve them
 
-- **Ask** the author of the original project for a licence.
-- **Replace** the pose model with one trained on data that allows every use, and
-  write the remaining ported code anew.
+- **Replace** the pose model with one trained on data that allows every use.
 
 ## Models and training data
 
@@ -48,17 +45,9 @@ It is not legal advice.
 |---|---|---|
 | Person detector (`detector.onnx`), downloaded by `tools/get_models.py` | [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX), trained on COCO | Apache-2.0, copyright (c) 2021-2022 Megvii Inc. |
 | Pose (`pose.onnx`), downloaded by `tools/get_models.py` | [RTMPose-s](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) "body7", trained on AI Challenger, COCO, CrowdPose, MPII, sub-JHMDB, Halpe and PoseTrack18 | Apache-2.0, copyright OpenMMLab; see point 1 |
-| Action (`action.onnx`) | [ST-GCN](https://github.com/yysijie/st-gcn), trained by the original project on Le2i | Code BSD-2-Clause, weights: none stated |
 | [COCO](https://cocodataset.org) pictures and labels | Used for training, not included | Labels CC BY 4.0; each picture has its own terms on Flickr. From secondary sources |
-| Le2i fall detection dataset | Used for training, not included | Not confirmed |
 | [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos), videos of falls | Limits of the fall rules were chosen with it; not included | MIT, copyright (c) 2024 Ekram Alam |
 | Models in `tests/data` | Made by `tests/make_test_models.py`, nothing learned | Apache-2.0, part of this project |
-
-## Code that was ported to C++
-
-| Files in `src/` | From | Licence |
-|---|---|---|
-| `core/action_recognizer.*` and parts of `core/pipeline.*`, `vision/frame_source.*` | [Human-Falling-Detect-Tracks](https://github.com/GajuuzZ/Human-Falling-Detect-Tracks), "the original project" | None stated |
 
 ## Libraries
 

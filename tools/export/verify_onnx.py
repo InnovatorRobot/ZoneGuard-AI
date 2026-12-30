@@ -55,7 +55,7 @@ def check_model(name):
 
 
 def main():
-    names = sys.argv[1:] or [config.DETECTOR["name"], config.POSE["name"], config.ACTION["name"]]
+    names = sys.argv[1:] or [config.DETECTOR["name"], config.POSE["name"]]
     results = [check_model(n) for n in names]
     if not all(results):
         sys.exit(1)

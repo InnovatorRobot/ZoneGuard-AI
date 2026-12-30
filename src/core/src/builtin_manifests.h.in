@@ -7,6 +7,5 @@ namespace Core
 {
 constexpr char const* kDetectorManifest{R"json(@DETECTOR_MANIFEST@)json"};
 constexpr char const* kPoseManifest{R"json(@POSE_MANIFEST@)json"};
-constexpr char const* kActionManifest{R"json(@ACTION_MANIFEST@)json"};
 }  // namespace Core
 }  // namespace ZoneGuardAI

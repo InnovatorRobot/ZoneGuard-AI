@@ -36,8 +36,6 @@ struct Alert
     std::int32_t trackId{-1};
     std::int32_t zoneId{0};  // tells zones apart, whatever their names
     std::string zoneName{};
-    std::string action{};
-    float confidence{0.0F};  // 0 when a rule decided, not a trained model
     std::int64_t timestampMs{0};
 };
 

@@ -1,7 +1,7 @@
 """Shared helpers for exporting PyTorch models to ONNX.
 
 Provides:
-  * `add_repo_root_to_path()` so the SPPE/Detection/Actionsrecognition packages
+  * `add_repo_root_to_path()` so the SPPE and Detection packages
     import correctly regardless of the current working directory.
   * `export_onnx()` to trace + save a model.
   * `parity_check()` to compare PyTorch vs ONNXRuntime outputs.
@@ -18,7 +18,7 @@ import torch
 
 
 def add_repo_root_to_path():
-    """Make the source PyTorch repo importable (Detection, SPPE, Actionsrecognition)."""
+    """Make the source PyTorch repo importable (Detection and SPPE)."""
     from tools.export import config
 
     repo_root = config.SOURCE_REPO
