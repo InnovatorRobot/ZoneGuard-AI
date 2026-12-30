@@ -2,13 +2,14 @@ import type { LucideIcon } from 'lucide-react';
 import { Fragment } from 'react';
 import type { AlertKind, AppState } from '../shared/types';
 import { api } from './api';
-import { Bell, BellRing, CircleCheck, Download, ImageIcon, PersonFalling, PersonLying, Trash2, VideoOff } from './icons';
+import { Bell, BellRing, CircleCheck, DoorOpen, Download, ImageIcon, PersonFalling, PersonLying, Trash2, VideoOff } from './icons';
 import { clock, dayOf } from './TitleBar';
 import { Button, Empty } from './ui';
 
 const ICONS: Record<AlertKind, LucideIcon> = {
   fall: PersonFalling,
   ground: PersonLying,
+  entry: DoorOpen,
   offline: VideoOff,
   test: BellRing,
 };
@@ -26,7 +27,7 @@ export function Alerts(props: {
       <Empty
         icon={Bell}
         title="No alerts yet"
-        text="Falls and people on the ground appear here."
+        text="Falls, people on the ground and forbidden entries appear here."
       />
     );
   }

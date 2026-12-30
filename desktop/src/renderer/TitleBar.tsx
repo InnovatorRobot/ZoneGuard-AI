@@ -4,6 +4,7 @@ import type { Alert, AppState } from '../shared/types';
 import { api } from './api';
 import {
   Check,
+  DoorOpen,
   Eye,
   EyeOff,
   LoaderCircle,
@@ -67,7 +68,9 @@ function summary(state: AppState): string {
     return `${name}, ${on.length} ${on.length === 1 ? 'zone' : 'zones'} on`;
   }
   const except = on.some((zone) => zone.type === 'ignore') ? ' except ignored areas' : '';
-  return `${name}, full picture${except}`;
+  const closed = on.filter((zone) => zone.type === 'noEntry').length;
+  const entry = closed ? `, ${closed} no-entry ${closed === 1 ? 'zone' : 'zones'}` : '';
+  return `${name}, full picture${except}${entry}`;
 }
 
 function Status({ state, mini }: { state: AppState; mini: boolean }) {
@@ -86,7 +89,7 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
       const { kind, title } = open[0]!;
       return (
         <Message
-          icon={kind === 'fall' ? PersonFalling : PersonLying}
+          icon={kind === 'fall' ? PersonFalling : kind === 'entry' ? DoorOpen : PersonLying}
           title={title}
           detail={alarmDetail(open, state, mini)}
         />
@@ -106,6 +109,13 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
       return pill('busy', LoaderCircle, 'Connecting…', '');
     case 'zonesOff':
       return pill('warning', EyeOff, 'All zones off', 'No alerts will be raised');
+    case 'entryOnly':
+      return pill(
+        'warning',
+        TriangleAlert,
+        'Watching entry only',
+        'Falls are not recognised: the action model is missing or does not fit',
+      );
     case 'slow':
       return pill(
         'warning',

@@ -15,6 +15,7 @@
 
 #include "core/action_recognizer.h"
 #include "core/detector.h"
+#include "core/entry_filter.h"
 #include "core/fall_filter.h"
 #include "core/notification.h"
 #include "core/pose_estimator.h"
@@ -202,6 +203,7 @@ class Pipeline
     ZoneMonitor zone_monitor_;
     FallSettings fall_settings_{};  // guarded by zones_mutex_
 
+    EntryFilter entry_filter_{};  // worker thread only
     FallFilter fall_filter_{};  // worker thread only
 
     NotificationClient notifier_;

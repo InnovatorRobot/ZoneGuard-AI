@@ -11,7 +11,16 @@ namespace Core
 {
 char const* describe(AlertType type)
 {
-    return type == AlertType::Fall ? "Fall detected" : "Person on the ground";
+    switch (type)
+    {
+        case AlertType::Fall:
+            return "Fall detected";
+        case AlertType::PersonOnGround:
+            return "Person on the ground";
+        case AlertType::Entry:
+            break;
+    }
+    return "No-entry zone entered";
 }
 
 NotificationClient::NotificationClient(Clock clock) : clock_{std::move(clock)}

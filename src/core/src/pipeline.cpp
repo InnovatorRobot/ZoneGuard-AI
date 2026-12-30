@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <future>
@@ -25,6 +26,18 @@ namespace Core
 namespace
 {
 constexpr float kPoseDrawThreshold{0.05F};
+
+// Minutes after midnight on the clock of this computer.
+std::int32_t localMinuteOfDay()
+{
+    std::time_t const now{std::time(nullptr)};
+    std::tm local{};
+    localtime_r(&now, &local);
+    return local.tm_hour * 60 + local.tm_min;
+}
+
+// Pixels between the outermost joints of a person and their box.
+constexpr float kBoxMargin{20.0F};
 
 // Failed frames in a row before a model is reported as not working.
 constexpr std::int32_t kMaxFailedFrames{5};
@@ -125,8 +138,9 @@ void drawPose(cv::Mat& canvas, Pose const& pose)
 
 // Bounding box that holds all valid keypoints, expanded by `expand` pixels.
 // Ports main.kpt2bbox. Falls back to the detector box when no keypoint is valid.
-TrackInput toTrackInput(Detection const& detection, Pose const& pose, float expand = 20.0F)
+TrackInput toTrackInput(Detection const& detection, Pose const& pose)
 {
+    float const expand{kBoxMargin};
     TrackInput input{};
     input.keypoints = pose;
     input.predicted = detection.predicted;
@@ -498,6 +512,7 @@ void Pipeline::run()
         {
             tracker_     = makeTracker();
             fall_filter_ = FallFilter{};
+            entry_filter_ = EntryFilter{};
             notifier_.reset();
             has_last_frame_ = false;
             rate_frames_    = 0;
@@ -655,6 +670,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 activeTrackIds.push_back(track.id());
             }
             fall_filter_.keepOnly(activeTrackIds);
+            entry_filter_.keepOnly(activeTrackIds);
 
             std::vector<Track const*> visible{};
             for (Track const& track : tracker_.tracks())
@@ -701,6 +717,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                .count();
             }
 
+            std::int32_t const minuteOfDay{localMinuteOfDay()};
             for (std::size_t i{0}; i < visible.size(); ++i)
             {
                 Track const& track{*visible[i]};
@@ -744,8 +761,38 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 }
 
                 // A confirmed fall or long lie inside a monitored area raises an alert.
-                bool const isAlert{!areas.empty() && (fall.state == FallState::Fallen ||
-                                                      fall.state == FallState::OnGround)};
+                bool const isDown{!areas.empty() && (fall.state == FallState::Fallen ||
+                                                     fall.state == FallState::OnGround)};
+
+                // So does entering a no-entry zone, once per visit.
+                // Somebody close to the camera has their feet below the picture.
+                float const lowest{static_cast<float>(bgr.rows) * 0.98F};
+                cv::Point2f const feet{(box[0] + box[2]) * 0.5F,
+                                       std::min(box[3] - kBoxMargin, lowest)};
+                std::vector<ZoneMonitor::Area> const forbidden{
+                    monitor.forbiddenAt(feet, bgr.size(), minuteOfDay)};
+                std::vector<std::int32_t> forbiddenIds{};
+                for (ZoneMonitor::Area const& area : forbidden)
+                {
+                    forbiddenIds.push_back(area.zoneId);
+                }
+                std::vector<std::int32_t> const entered{
+                    entry_filter_.update(track.id(), forbiddenIds, track.ageMs())};
+
+                // The areas to show in red, each once.
+                std::vector<ZoneMonitor::Area> alarmAreas{isDown ? areas
+                                                                 : std::vector<ZoneMonitor::Area>{}};
+                for (ZoneMonitor::Area const& area : forbidden)
+                {
+                    if (entry_filter_.hasEntered(track.id(), area.zoneId) &&
+                        std::none_of(alarmAreas.begin(), alarmAreas.end(), [&](auto const& other) {
+                            return other.zoneId == area.zoneId;
+                        }))
+                    {
+                        alarmAreas.push_back(area);
+                    }
+                }
+                bool const isAlert{!alarmAreas.empty()};
 
                 float const frameWidth{static_cast<float>(bgr.cols)};
                 float const frameHeight{static_cast<float>(bgr.rows)};
@@ -757,28 +804,39 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                   isAlert});
 
                 std::string areaNames{};
-                if (isAlert)
+                for (ZoneMonitor::Area const& area : alarmAreas)
                 {
-                    for (ZoneMonitor::Area const& area : areas)
-                    {
-                        areaNames += (areaNames.empty() ? "" : ", ") + area.name;
-                        alarmZoneIds.push_back(area.zoneId);
-                    }
+                    areaNames += (areaNames.empty() ? "" : ", ") + area.name;
+                    alarmZoneIds.push_back(area.zoneId);
+                }
+
+                Alert alert{};
+                alert.trackId     = track.id();
+                alert.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                        std::chrono::system_clock::now().time_since_epoch())
+                                        .count();
+                auto const notify = [&](ZoneMonitor::Area const& area) {
+                    alert.zoneId   = area.zoneId;
+                    alert.zoneName = area.name;
+                    notifier_.notify(alert);
+                };
+                if (isDown)
+                {
                     // Raise a (debounced) notification for every zone the person is in.
-                    Alert alert{};
-                    alert.type = (fall.state == FallState::Fallen) ? AlertType::Fall
-                                                                   : AlertType::PersonOnGround;
-                    alert.trackId     = track.id();
-                    alert.action      = fall.action;
-                    alert.confidence  = fall.confidence;
-                    alert.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                            std::chrono::system_clock::now().time_since_epoch())
-                                            .count();
-                    for (ZoneMonitor::Area const& area : areas)
+                    alert.type       = (fall.state == FallState::Fallen) ? AlertType::Fall
+                                                                         : AlertType::PersonOnGround;
+                    alert.action     = fall.action;
+                    alert.confidence = fall.confidence;
+                    std::for_each(areas.begin(), areas.end(), notify);
+                }
+                alert.type       = AlertType::Entry;
+                alert.action     = "Entered";
+                alert.confidence = 1.0F;
+                for (ZoneMonitor::Area const& area : forbidden)
+                {
+                    if (std::find(entered.begin(), entered.end(), area.zoneId) != entered.end())
                     {
-                        alert.zoneId   = area.zoneId;
-                        alert.zoneName = area.name;
-                        notifier_.notify(alert);
+                        notify(area);
                     }
                 }
 

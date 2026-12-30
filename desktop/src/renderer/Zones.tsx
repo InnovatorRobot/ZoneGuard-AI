@@ -4,28 +4,81 @@ import type { AppState, Zone, ZoneType } from '../shared/types';
 import { api } from './api';
 import { type Draft, draftOf, nameProblem, newDraft } from './draft';
 import type { Toast } from './hooks';
-import { Bed, Eye, EyeOff, Minus, Move, Pencil, Pentagon, Plus, Trash2, TriangleAlert } from './icons';
+import { Bed, CircleSlash2, Eye, EyeOff, Minus, Move, Pencil, Pentagon, Plus, Trash2, TriangleAlert } from './icons';
 import { Button, type Choice, Choices, Empty, Field, Switch } from './ui';
 
 const TYPES: Choice<ZoneType>[] = [
   { value: 'monitor', label: 'Monitor', icon: Eye },
+  { value: 'noEntry', label: 'No entry', icon: CircleSlash2 },
   { value: 'rest', label: 'Rest area', icon: Bed },
   { value: 'ignore', label: 'Ignore', icon: EyeOff },
 ];
 const HINTS: Record<ZoneType, string> = {
   monitor: 'Falls and long lying raise alerts.',
+  noEntry: 'Entering raises an alert, and so do falls.',
   rest: 'Lying down is normal here. Falls still raise alerts.',
   ignore: 'Nothing raises alerts here, not even falls.',
 };
 
+const NIGHT = { alertFrom: 22 * 60, alertTo: 6 * 60 };
+
 const typeOf = (zone: Zone) => TYPES.find((type) => type.value === zone.type)!;
 
-function TypeChoice(props: { value: ZoneType; onChange: (value: ZoneType) => void }) {
+type Rules = Pick<Zone, 'type' | 'alertFrom' | 'alertTo'>;
+
+const clock = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/** What the zone does and, for a no-entry zone, when. */
+function RuleChoice({ value, onChange }: { value: Rules; onChange: (part: Partial<Rules>) => void }) {
+  const { type, alertFrom, alertTo } = value;
+  const limited = alertFrom !== alertTo;
+  // The same time twice would mean always, so it is not taken over.
+  const time = (key: 'alertFrom' | 'alertTo', label: string, other: number) => (
+    <Field
+      label={label}
+      type="time"
+      required
+      value={clock(value[key])}
+      onChange={(text) => {
+        const [hours, minutes] = text.split(':').map(Number);
+        const minute = hours! * 60 + minutes!;
+        if (Number.isInteger(minute) && minute !== other) onChange({ [key]: minute });
+      }}
+    />
+  );
   return (
     <div className="zone-type">
       <span className="label">Type</span>
-      <Choices label="Zone type" look="tiles" choices={TYPES} {...props} />
-      <p className="hint">{HINTS[props.value]}</p>
+      <Choices
+        label="Zone type"
+        look="tiles"
+        choices={TYPES}
+        value={type}
+        onChange={(next) => onChange({ type: next })}
+      />
+      <p className="hint">{HINTS[type]}</p>
+      {type === 'noEntry' && (
+        <>
+          <div className="zone-times">
+            <span>Only at certain times</span>
+            <Switch
+              label="Only at certain times"
+              on={limited}
+              onChange={(on) => onChange(on ? NIGHT : { alertFrom: 0, alertTo: 0 })}
+            />
+          </div>
+          {limited && (
+            <>
+              <div className="pair">
+                {time('alertFrom', 'From', alertTo)}
+                {time('alertTo', 'Until', alertFrom)}
+              </div>
+              <p className="hint">Falls raise alerts at any time.</p>
+            </>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -108,6 +161,9 @@ export function Zones(props: {
               <strong>{zone.name}</strong>
               <span>
                 {label}
+                {zone.type === 'noEntry' && zone.alertFrom !== zone.alertTo
+                  ? `, ${clock(zone.alertFrom)}–${clock(zone.alertTo)}`
+                  : ''}
                 {zone.enabled ? '' : ', off'}
               </span>
             </span>
@@ -121,7 +177,7 @@ export function Zones(props: {
         {open && (
           <div className="zone-details enter">
             <ZoneName zone={zone} zones={zones} />
-            <TypeChoice value={zone.type} onChange={(type) => change(zones, zone.id, { type })} />
+            <RuleChoice value={zone} onChange={(part) => change(zones, zone.id, part)} />
             <div className="pair">
               <Button
                 label="Edit shape"
@@ -180,7 +236,7 @@ export function ZoneForm(props: { draft: Draft; zones: Zone[]; onChange: (draft:
         error={nameProblem(draft.name, zones, draft.id)}
         onChange={(name) => onChange({ ...draft, name })}
       />
-      <TypeChoice value={draft.type} onChange={(type) => onChange({ ...draft, type })} />
+      <RuleChoice value={draft} onChange={(part) => onChange({ ...draft, ...part })} />
       <hr />
       {problem ? (
         <div className="notice bad" role="alert">

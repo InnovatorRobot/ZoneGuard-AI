@@ -555,6 +555,28 @@ button:disabled {
   font-weight: 600;
 }
 
+.zone-type .tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.zone-type .pair .field {
+  min-width: 0;
+  flex: 1;
+}
+
+.zone-type input[type='time'] {
+  width: 100%;
+}
+
+.zone-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 14px 0 10px 4px;
+  font-size: 14px;
+}
+
 .field label {
   display: block;
   margin: 0 0 6px 4px;

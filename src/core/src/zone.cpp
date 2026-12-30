@@ -75,6 +75,21 @@ bool Zone::containsNormalized(cv::Point2f normalizedPoint) const
     return cv::pointPolygonTest(polygon, normalizedPoint, false) >= 0.0;
 }
 
+bool Zone::forbidsEntryAt(std::int32_t minuteOfDay) const
+{
+    if (type != ZoneType::NoEntry)
+    {
+        return false;
+    }
+    if (alertFrom == alertTo)
+    {
+        return true;
+    }
+    bool const afterStart{minuteOfDay >= alertFrom};
+    bool const beforeEnd{minuteOfDay < alertTo};
+    return alertFrom < alertTo ? afterStart && beforeEnd : afterStart || beforeEnd;
+}
+
 void ZoneMonitor::setZones(std::vector<Zone> zones)
 {
     zones_ = std::move(zones);
@@ -123,6 +138,26 @@ ZoneMonitor::Coverage ZoneMonitor::coverageAt(cv::Point2f pixelPoint, cv::Size f
         coverage.areas.push_back({0, kFullFrameName});
     }
     return coverage;
+}
+
+std::vector<ZoneMonitor::Area> ZoneMonitor::forbiddenAt(cv::Point2f feet,
+                                                        cv::Size frameSize,
+                                                        std::int32_t minuteOfDay) const
+{
+    std::vector<Area> areas{};
+    for (std::size_t const index : zonesAt(feet, frameSize))
+    {
+        Zone const& zone{zones_[index]};
+        if (zone.type == ZoneType::Ignore)
+        {
+            return {};
+        }
+        if (zone.forbidsEntryAt(minuteOfDay))
+        {
+            areas.push_back({zone.id, zone.name});
+        }
+    }
+    return areas;
 }
 
 }  // namespace Core

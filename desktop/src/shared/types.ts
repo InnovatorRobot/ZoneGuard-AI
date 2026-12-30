@@ -1,6 +1,6 @@
 /** What the engine sends and what the windows show. See docs/engine-protocol.md. */
 
-export type ZoneType = 'monitor' | 'rest' | 'ignore';
+export type ZoneType = 'monitor' | 'noEntry' | 'rest' | 'ignore';
 /** Relative to the picture: 0 to 1 from the left and from the top. */
 export type Point = [number, number];
 
@@ -10,6 +10,12 @@ export interface Zone {
   type: ZoneType;
   enabled: boolean;
   points: Point[];
+  /**
+   * When entering a no-entry zone raises an alert, in minutes after midnight. It may
+   * span midnight; two equal values mean always.
+   */
+  alertFrom: number;
+  alertTo: number;
 }
 
 export interface Settings {
@@ -69,7 +75,7 @@ export type EngineMessage =
       settings: string;
       save: string;
     }
-  | { type: 'alert'; kind: 'fall' | 'ground'; person: number; zoneId: number; zone: string; score?: number }
+  | { type: 'alert'; kind: 'fall' | 'ground' | 'entry'; person: number; zoneId: number; zone: string; score?: number }
   | { type: 'alert'; kind: 'offline' }
   | { type: 'error'; message: string };
 
@@ -79,7 +85,7 @@ export type EngineCommand =
   | { type: 'setZones'; zones: Zone[] }
   | { type: 'setSettings'; settings: Partial<Settings> };
 
-export type AlertKind = 'fall' | 'ground' | 'offline' | 'test';
+export type AlertKind = 'fall' | 'ground' | 'entry' | 'offline' | 'test';
 
 export interface Alert {
   id: number;
@@ -90,7 +96,7 @@ export interface Alert {
   zoneId?: number;
   /** Unix time in milliseconds. */
   time: number;
-  /** Falls and people on the ground stay open until somebody has seen them. */
+  /** Alerts about a person stay open until somebody has seen them. */
   status: 'open' | 'acknowledged' | 'info';
   /** Somebody looked and nothing had happened. */
   falseAlarm?: boolean;
