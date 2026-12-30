@@ -26,7 +26,8 @@ constexpr int kVersion{1};
 QStringList const kZoneTypes{QStringLiteral("monitor"),
                              QStringLiteral("rest"),
                              QStringLiteral("ignore"),
-                             QStringLiteral("noEntry")};
+                             QStringLiteral("noEntry"),
+                             QStringLiteral("timeLimit")};
 
 constexpr int kMinutesPerDay{24 * 60};
 
@@ -50,6 +51,7 @@ QJsonObject zoneToJson(Core::Zone const& zone)
             {QStringLiteral("enabled"), zone.enabled},
             {QStringLiteral("alertFrom"), zone.alertFrom},
             {QStringLiteral("alertTo"), zone.alertTo},
+            {QStringLiteral("maxStaySeconds"), zone.maxStaySeconds},
             {QStringLiteral("points"), points}};
 }
 
@@ -71,11 +73,14 @@ std::optional<Core::Zone> zoneFromJson(QJsonValue const& value)
     }
     zone.type    = static_cast<Core::ZoneType>(type);
     zone.enabled = enabled.toBool();
-    // Zones from before there were no-entry zones have no times.
+    // Older zones have no times.
     zone.alertFrom = object.value(QStringLiteral("alertFrom")).toInt(0);
     zone.alertTo   = object.value(QStringLiteral("alertTo")).toInt(0);
+    zone.maxStaySeconds =
+        object.value(QStringLiteral("maxStaySeconds")).toInt(zone.maxStaySeconds);
     if (zone.alertFrom < 0 || zone.alertFrom >= kMinutesPerDay || zone.alertTo < 0 ||
-        zone.alertTo >= kMinutesPerDay)
+        zone.alertTo >= kMinutesPerDay || zone.maxStaySeconds < 1 ||
+        zone.maxStaySeconds > kMinutesPerDay * 60)
     {
         return std::nullopt;
     }

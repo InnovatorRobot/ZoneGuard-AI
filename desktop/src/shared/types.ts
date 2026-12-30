@@ -1,6 +1,6 @@
 /** What the engine sends and what the windows show. See docs/engine-protocol.md. */
 
-export type ZoneType = 'monitor' | 'noEntry' | 'rest' | 'ignore';
+export type ZoneType = 'monitor' | 'noEntry' | 'timeLimit' | 'rest' | 'ignore';
 /** Relative to the picture: 0 to 1 from the left and from the top. */
 export type Point = [number, number];
 
@@ -16,6 +16,8 @@ export interface Zone {
    */
   alertFrom: number;
   alertTo: number;
+  /** For a time limit: staying longer raises an alert. */
+  maxStaySeconds: number;
 }
 
 export interface Settings {
@@ -75,7 +77,7 @@ export type EngineMessage =
       settings: string;
       save: string;
     }
-  | { type: 'alert'; kind: 'fall' | 'ground' | 'entry'; person: number; zoneId: number; zone: string; score?: number }
+  | { type: 'alert'; kind: 'fall' | 'ground' | 'entry' | 'stay'; person: number; zoneId: number; zone: string; score?: number }
   | { type: 'alert'; kind: 'offline' }
   | { type: 'error'; message: string };
 
@@ -85,7 +87,7 @@ export type EngineCommand =
   | { type: 'setZones'; zones: Zone[] }
   | { type: 'setSettings'; settings: Partial<Settings> };
 
-export type AlertKind = 'fall' | 'ground' | 'entry' | 'offline' | 'test';
+export type AlertKind = 'fall' | 'ground' | 'entry' | 'stay' | 'offline' | 'test';
 
 export interface Alert {
   id: number;

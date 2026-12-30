@@ -1,18 +1,16 @@
 import type { LucideIcon } from 'lucide-react';
 import { coverageOf, describeSource, modeOf, notMonitoringReason } from '../shared/status';
-import type { Alert, AppState } from '../shared/types';
+import type { Alert, AppState, ZoneType } from '../shared/types';
 import { api } from './api';
 import {
+  ALERT_ICONS,
   Check,
-  DoorOpen,
   Eye,
   EyeOff,
   LoaderCircle,
   Mark,
   Maximize2,
   Minus,
-  PersonFalling,
-  PersonLying,
   PictureInPicture2,
   SettingsIcon,
   Square,
@@ -68,9 +66,13 @@ function summary(state: AppState): string {
     return `${name}, ${on.length} ${on.length === 1 ? 'zone' : 'zones'} on`;
   }
   const except = on.some((zone) => zone.type === 'ignore') ? ' except ignored areas' : '';
-  const closed = on.filter((zone) => zone.type === 'noEntry').length;
-  const entry = closed ? `, ${closed} no-entry ${closed === 1 ? 'zone' : 'zones'}` : '';
-  return `${name}, full picture${except}${entry}`;
+  const count = (type: ZoneType, one: string, many: string) => {
+    const { length } = on.filter((zone) => zone.type === type);
+    return length ? `, ${length} ${length === 1 ? one : many}` : '';
+  };
+  const closed = count('noEntry', 'no-entry zone', 'no-entry zones');
+  const limited = count('timeLimit', 'time limit', 'time limits');
+  return `${name}, full picture${except}${closed}${limited}`;
 }
 
 function Status({ state, mini }: { state: AppState; mini: boolean }) {
@@ -89,7 +91,7 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
       const { kind, title } = open[0]!;
       return (
         <Message
-          icon={kind === 'fall' ? PersonFalling : kind === 'entry' ? DoorOpen : PersonLying}
+          icon={ALERT_ICONS[kind]}
           title={title}
           detail={alarmDetail(open, state, mini)}
         />
@@ -109,11 +111,11 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
       return pill('busy', LoaderCircle, 'Connecting…', '');
     case 'zonesOff':
       return pill('warning', EyeOff, 'All zones off', 'No alerts will be raised');
-    case 'entryOnly':
+    case 'zonesOnly':
       return pill(
         'warning',
         TriangleAlert,
-        'Watching entry only',
+        'Watching zones only',
         'Falls are not recognised: the action model is missing or does not fit',
       );
     case 'slow':

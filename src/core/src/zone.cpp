@@ -127,7 +127,7 @@ ZoneMonitor::Coverage ZoneMonitor::coverageAt(cv::Point2f pixelPoint, cv::Size f
             return {{}, true};
         }
         coverage.lyingIsNormal = coverage.lyingIsNormal || zone.type == ZoneType::Rest;
-        coverage.areas.push_back({zone.id, zone.name});
+        coverage.areas.push_back({zone.id, zone.name, 0.0});
     }
 
     bool const hasMonitorZone{std::any_of(zones_.begin(), zones_.end(), [](Zone const& zone) {
@@ -135,7 +135,7 @@ ZoneMonitor::Coverage ZoneMonitor::coverageAt(cv::Point2f pixelPoint, cv::Size f
     })};
     if (coverage.areas.empty() && !hasMonitorZone)
     {
-        coverage.areas.push_back({0, kFullFrameName});
+        coverage.areas.push_back({0, kFullFrameName, 0.0});
     }
     return coverage;
 }
@@ -154,7 +154,25 @@ std::vector<ZoneMonitor::Area> ZoneMonitor::forbiddenAt(cv::Point2f feet,
         }
         if (zone.forbidsEntryAt(minuteOfDay))
         {
-            areas.push_back({zone.id, zone.name});
+            areas.push_back({zone.id, zone.name, 0.0});
+        }
+    }
+    return areas;
+}
+
+std::vector<ZoneMonitor::Area> ZoneMonitor::limitedAt(cv::Point2f feet, cv::Size frameSize) const
+{
+    std::vector<Area> areas{};
+    for (std::size_t const index : zonesAt(feet, frameSize))
+    {
+        Zone const& zone{zones_[index]};
+        if (zone.type == ZoneType::Ignore)
+        {
+            return {};
+        }
+        if (zone.type == ZoneType::TimeLimit)
+        {
+            areas.push_back({zone.id, zone.name, zone.maxStaySeconds * 1000.0});
         }
     }
     return areas;

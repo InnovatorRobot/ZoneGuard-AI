@@ -4,18 +4,20 @@ import type { AppState, Zone, ZoneType } from '../shared/types';
 import { api } from './api';
 import { type Draft, draftOf, nameProblem, newDraft } from './draft';
 import type { Toast } from './hooks';
-import { Bed, CircleSlash2, Eye, EyeOff, Minus, Move, Pencil, Pentagon, Plus, Trash2, TriangleAlert } from './icons';
+import { Bed, CircleSlash2, Eye, EyeOff, Minus, Move, Pencil, Pentagon, Plus, Timer, Trash2, TriangleAlert } from './icons';
 import { Button, type Choice, Choices, Empty, Field, Switch } from './ui';
 
 const TYPES: Choice<ZoneType>[] = [
   { value: 'monitor', label: 'Monitor', icon: Eye },
   { value: 'noEntry', label: 'No entry', icon: CircleSlash2 },
+  { value: 'timeLimit', label: 'Time limit', icon: Timer },
   { value: 'rest', label: 'Rest area', icon: Bed },
   { value: 'ignore', label: 'Ignore', icon: EyeOff },
 ];
 const HINTS: Record<ZoneType, string> = {
   monitor: 'Falls and long lying raise alerts.',
   noEntry: 'Entering raises an alert, and so do falls.',
+  timeLimit: 'Staying too long raises an alert, and so do falls.',
   rest: 'Lying down is normal here. Falls still raise alerts.',
   ignore: 'Nothing raises alerts here, not even falls.',
 };
@@ -24,12 +26,45 @@ const NIGHT = { alertFrom: 22 * 60, alertTo: 6 * 60 };
 
 const typeOf = (zone: Zone) => TYPES.find((type) => type.value === zone.type)!;
 
-type Rules = Pick<Zone, 'type' | 'alertFrom' | 'alertTo'>;
+type Rules = Pick<Zone, 'type' | 'alertFrom' | 'alertTo' | 'maxStaySeconds'>;
 
 const clock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
-/** What the zone does and, for a no-entry zone, when. */
+const MAX_MINUTES = 24 * 60;
+
+/** Saved when it is finished: while typing 30, a limit of 3 could raise an alert. */
+function LongestStay(props: { seconds: number; onChange: (seconds: number) => void }) {
+  const { seconds, onChange } = props;
+  const shown = String(Math.max(1, Math.round(seconds / 60)));
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+  const minutes = Number(text);
+  const usable = Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_MINUTES;
+  const save = () => {
+    if (!usable) setText(shown);
+    else if (text !== shown) onChange(minutes * 60);
+  };
+  return (
+    <Field
+      label="Longest stay in minutes"
+      type="number"
+      min={1}
+      max={MAX_MINUTES}
+      value={text}
+      error={usable ? '' : `A whole number from 1 to ${MAX_MINUTES}`}
+      onChange={setText}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return;
+        event.stopPropagation(); // Enter would finish a new zone without this number
+        event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+/** What the zone does, and when. */
 function RuleChoice({ value, onChange }: { value: Rules; onChange: (part: Partial<Rules>) => void }) {
   const { type, alertFrom, alertTo } = value;
   const limited = alertFrom !== alertTo;
@@ -58,6 +93,12 @@ function RuleChoice({ value, onChange }: { value: Rules; onChange: (part: Partia
         onChange={(next) => onChange({ type: next })}
       />
       <p className="hint">{HINTS[type]}</p>
+      {type === 'timeLimit' && (
+        <LongestStay
+          seconds={value.maxStaySeconds}
+          onChange={(maxStaySeconds) => onChange({ maxStaySeconds })}
+        />
+      )}
       {type === 'noEntry' && (
         <>
           <div className="zone-times">
@@ -164,6 +205,7 @@ export function Zones(props: {
                 {zone.type === 'noEntry' && zone.alertFrom !== zone.alertTo
                   ? `, ${clock(zone.alertFrom)}–${clock(zone.alertTo)}`
                   : ''}
+                {zone.type === 'timeLimit' && `, ${Math.max(1, Math.round(zone.maxStaySeconds / 60))} min`}
                 {zone.enabled ? '' : ', off'}
               </span>
             </span>

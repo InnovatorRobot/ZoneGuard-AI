@@ -67,6 +67,8 @@ QColor VideoWidget::zoneColor(Core::ZoneType type)
             return {160, 160, 160};
         case Core::ZoneType::NoEntry:
             return {255, 150, 60};
+        case Core::ZoneType::TimeLimit:
+            return {120, 220, 130};
         case Core::ZoneType::Monitor:
             break;
     }

@@ -17,7 +17,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{3};
+constexpr int kProtocolVersion{4};
 constexpr std::size_t kMaxZones{100};
 
 QString const kStopped{QStringLiteral("stopped")};
@@ -369,11 +369,13 @@ void Engine::onAlert(Core::Alert const& alert)
     message.insert(QStringLiteral("kind"),
                    alert.type == Core::AlertType::Fall    ? QStringLiteral("fall")
                    : alert.type == Core::AlertType::Entry ? QStringLiteral("entry")
-                                                          : QStringLiteral("ground"));
+                   : alert.type == Core::AlertType::LongStay
+                       ? QStringLiteral("stay")
+                       : QStringLiteral("ground"));
     message.insert(QStringLiteral("person"), alert.trackId);
     message.insert(QStringLiteral("zoneId"), alert.zoneId);
     message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
-    if (alert.type != Core::AlertType::Entry)
+    if (alert.type == Core::AlertType::Fall || alert.type == Core::AlertType::PersonOnGround)
     {
         message.insert(QStringLiteral("score"), static_cast<double>(alert.confidence));
     }
@@ -387,7 +389,7 @@ void Engine::onReconnected(qint64 outageMs)
     constexpr qint64 kKeepTracksMs{5000};
     if (outageMs > kKeepTracksMs)
     {
-        pipeline_.reset();
+        pipeline_.resetAfterOutage(outageMs);
     }
     camera_lost_ = false;
     last_result_ms_.store(Core::NotificationClient::steadyNowMs());

@@ -162,4 +162,19 @@ TEST(Zone, EntryIsForbiddenOnlyAtTheChosenTimes)
     zone.type = ZoneType::Monitor;
     EXPECT_FALSE(zone.forbidsEntryAt(12 * 60));
 }
+
+TEST(ZoneMonitor, TimeLimitsApplyInsideTheirZoneOnly)
+{
+    ZoneMonitor monitor{};
+    Zone bath{square("Bath", 0.4F, 0.6F, true, ZoneType::TimeLimit)};
+    bath.maxStaySeconds = 90;
+    monitor.setZones({bath});
+    auto const areas{monitor.limitedAt({50.0F, 50.0F}, {100, 100})};
+    ASSERT_EQ(areas.size(), 1U);
+    EXPECT_EQ(areas.front().maxStayMs, 90000.0);
+    EXPECT_TRUE(monitor.limitedAt({20.0F, 20.0F}, {100, 100}).empty());
+    EXPECT_TRUE(monitor.forbiddenAt({50.0F, 50.0F}, {100, 100}, 0).empty());
+    // Falls are still watched everywhere.
+    EXPECT_EQ(monitor.coverageAt({20.0F, 20.0F}, {100, 100}).areas.size(), 1U);
+}
 }  // namespace

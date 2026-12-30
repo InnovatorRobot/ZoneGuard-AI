@@ -384,4 +384,25 @@ TEST_F(PipelineTest, EnteringANoEntryZoneAlertsOncePerVisitWithoutTheActionModel
     EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
     std::filesystem::remove_all(folder);
 }
+
+TEST_F(PipelineTest, StayingTooLongAlertsOnceAndSurvivesAnOutage)
+{
+    std::filesystem::path const folder{std::filesystem::temp_directory_path() / "zoneguard-stay"};
+    std::filesystem::remove_all(folder);
+    std::filesystem::copy(dataDir("clean"), folder);
+    std::filesystem::remove(folder / "action.onnx");
+    Zone bath{square("Bath", 0.0F, 1.0F, ZoneType::TimeLimit)};
+    bath.id             = 5;
+    bath.maxStaySeconds = 10;
+    pipeline_.setZones({bath});
+    start(folder.string());
+    EXPECT_TRUE(feed(true, 200).empty());  // 8 seconds
+    pipeline_.resetAfterOutage(6000);
+    EXPECT_EQ(feed(true, 400), (Counts{{"Bath", 1}}));
+    EXPECT_EQ(last_type_, AlertType::LongStay);
+    EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
+    pipeline_.reset();  // another source
+    EXPECT_TRUE(feed(true, 200).empty());
+    std::filesystem::remove_all(folder);
+}
 }  // namespace

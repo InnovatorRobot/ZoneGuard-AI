@@ -7,7 +7,7 @@ const points: Point[] = [
   [0.9, 0.1],
   [0.5, 0.9],
 ];
-const sofa: Zone = { id: 4, name: 'Sofa', type: 'noEntry', enabled: false, alertFrom: 60, alertTo: 90, points };
+const sofa: Zone = { id: 4, name: 'Sofa', type: 'noEntry', enabled: false, alertFrom: 60, alertTo: 90, maxStaySeconds: 60, points };
 
 test('dragging is one step for Undo', () => {
   let draft = draftOf(sofa);
@@ -33,5 +33,5 @@ test('finishing changes only what was edited', () => {
   const changed = finish({ ...draftOf(sofa), name: ' Couch ' }, [sofa]);
   expect(changed).toEqual([{ ...sofa, name: 'Couch' }]);
   const added = finish(withPoints(newDraft([sofa]), points, true), [sofa]);
-  expect(added[1]).toEqual({ id: 0, name: 'Zone 1', type: 'monitor', enabled: true, alertFrom: 0, alertTo: 0, points });
+  expect(added[1]).toEqual({ id: 0, name: 'Zone 1', type: 'monitor', enabled: true, alertFrom: 0, alertTo: 0, maxStaySeconds: 600, points });
 });

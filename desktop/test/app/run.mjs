@@ -439,7 +439,7 @@ try {
     await app.close();
   });
 
-  await step('entering a no-entry zone, without the fall model and with times', async () => {
+  await step('no-entry zones with times and time limits, without the fall model', async () => {
     const minute = 60_000;
     const at = (offset) => new Date(Date.now() + offset).toTimeString().slice(0, 5);
     await open(join(folder, 'no-action'));
@@ -457,9 +457,9 @@ try {
     await page.getByLabel('Until').fill(at(180 * minute));
     await shot('no-entry-form');
     await button('Finish').click();
-    await mode('entryOnly');
+    await mode('zonesOnly');
     await page.waitForTimeout(2500);
-    await mode('entryOnly');
+    await mode('zonesOnly');
     await page.getByRole('button', { name: /^Pool/ }).click();
     await page.getByLabel('Until').fill(at(60 * minute)); // from in 2 hours until in 1 hour: now
     await mode('alarm');
@@ -468,7 +468,26 @@ try {
     await shot('no-entry');
     await button('Acknowledge').click();
     await page.waitForTimeout(6500); // longer than the repeat time: the visit counts once
-    await mode('entryOnly');
+    await mode('zonesOnly');
+
+    // The same zone with a time limit instead.
+    await page.getByRole('radio', { name: 'Time limit' }).click();
+    const limit = page.getByLabel('Longest stay in minutes');
+    await limit.fill('0');
+    await text('A whole number from 1 to 1440');
+    await limit.fill('15');
+    await limit.press('Enter');
+    await text('Time limit, 15 min');
+    await shot('time-limit');
+    await page.waitForTimeout(1500);
+    await mode('zonesOnly');
+    // A minute is the least one can choose; the test does not wait that long.
+    await page.evaluate(async () => {
+      const { zones } = await window.zoneguard.getState();
+      window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, maxStaySeconds: 3 })));
+    });
+    await mode('alarm');
+    await text('Stayed too long');
     await app.evaluate(({ app: electron }) => electron.exit());
   });
 

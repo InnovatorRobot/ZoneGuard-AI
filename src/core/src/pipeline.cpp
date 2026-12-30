@@ -280,10 +280,18 @@ void Pipeline::stop()
 
 void Pipeline::reset()
 {
+    resetAfterOutage(-1);
+}
+
+void Pipeline::resetAfterOutage(std::int64_t outageMs)
+{
     {
         std::lock_guard<std::mutex> lock{mutex_};
         pending_.release();
         has_pending_     = false;
+        // Another source stays another source, even if its camera then fails too.
+        bool const otherSource{outageMs < 0 || (reset_requested_ && outage_ms_ < 0)};
+        outage_ms_       = otherSource ? -1 : outageMs;
         reset_requested_ = true;
     }
     consumed_cv_.notify_all();
@@ -493,6 +501,7 @@ void Pipeline::run()
         cv::Mat frame{};
         std::int64_t timestampMs{0};
         bool startClean{false};
+        std::int64_t outageMs{-1};
         {
             std::unique_lock<std::mutex> lock{mutex_};
             cv_.wait(lock, [this] { return has_pending_ || stopped_.load(); });
@@ -504,6 +513,7 @@ void Pipeline::run()
             timestampMs  = pending_timestamp_ms_;
             has_pending_ = false;
             startClean   = std::exchange(reset_requested_, false);
+            outageMs     = outage_ms_;
         }
         // Wake a capture thread blocked in submit() (no-drop/backpressure mode).
         consumed_cv_.notify_one();
@@ -513,6 +523,15 @@ void Pipeline::run()
             tracker_     = makeTracker();
             fall_filter_ = FallFilter{};
             entry_filter_ = EntryFilter{};
+            if (outageMs < 0)
+            {
+                stay_filter_ = StayFilter{};
+            }
+            else
+            {
+                stay_filter_.forgetTracks();
+                stay_clock_ms_ += static_cast<double>(outageMs);
+            }
             notifier_.reset();
             has_last_frame_ = false;
             rate_frames_    = 0;
@@ -718,6 +737,26 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             }
 
             std::int32_t const minuteOfDay{localMinuteOfDay()};
+            std::vector<cv::Point2f> feet{};
+            std::vector<std::vector<ZoneMonitor::Area>> limited{};
+            std::vector<StayFilter::Person> stays{};
+            for (Track const* const track : visible)
+            {
+                cv::Vec4f const box{track->box()};
+                // Somebody close to the camera has their feet below the picture.
+                feet.emplace_back((box[0] + box[2]) * 0.5F,
+                                  std::min(box[3] - kBoxMargin,
+                                           static_cast<float>(bgr.rows) * 0.98F));
+                limited.push_back(monitor.limitedAt(feet.back(), bgr.size()));
+                stays.push_back({track->id(), {}});
+                for (ZoneMonitor::Area const& area : limited.back())
+                {
+                    stays.back().zones.push_back({area.zoneId, area.maxStayMs});
+                }
+            }
+            stay_clock_ms_ += elapsedMs;
+            stay_filter_.update(stays, stay_clock_ms_);
+
             for (std::size_t i{0}; i < visible.size(); ++i)
             {
                 Track const& track{*visible[i]};
@@ -765,12 +804,8 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                                                      fall.state == FallState::OnGround)};
 
                 // So does entering a no-entry zone, once per visit.
-                // Somebody close to the camera has their feet below the picture.
-                float const lowest{static_cast<float>(bgr.rows) * 0.98F};
-                cv::Point2f const feet{(box[0] + box[2]) * 0.5F,
-                                       std::min(box[3] - kBoxMargin, lowest)};
                 std::vector<ZoneMonitor::Area> const forbidden{
-                    monitor.forbiddenAt(feet, bgr.size(), minuteOfDay)};
+                    monitor.forbiddenAt(feet[i], bgr.size(), minuteOfDay)};
                 std::vector<std::int32_t> forbiddenIds{};
                 for (ZoneMonitor::Area const& area : forbidden)
                 {
@@ -780,16 +815,34 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     entry_filter_.update(track.id(), forbiddenIds, track.ageMs())};
 
                 // The areas to show in red, each once.
-                std::vector<ZoneMonitor::Area> alarmAreas{isDown ? areas
-                                                                 : std::vector<ZoneMonitor::Area>{}};
-                for (ZoneMonitor::Area const& area : forbidden)
-                {
-                    if (entry_filter_.hasEntered(track.id(), area.zoneId) &&
-                        std::none_of(alarmAreas.begin(), alarmAreas.end(), [&](auto const& other) {
+                std::vector<ZoneMonitor::Area> alarmAreas{};
+                auto const addAlarm = [&](ZoneMonitor::Area const& area) {
+                    if (std::none_of(alarmAreas.begin(), alarmAreas.end(), [&](auto const& other) {
                             return other.zoneId == area.zoneId;
                         }))
                     {
                         alarmAreas.push_back(area);
+                    }
+                };
+                for (ZoneMonitor::Area const& area : areas)
+                {
+                    if (isDown)
+                    {
+                        addAlarm(area);
+                    }
+                }
+                for (ZoneMonitor::Area const& area : forbidden)
+                {
+                    if (entry_filter_.hasEntered(track.id(), area.zoneId))
+                    {
+                        addAlarm(area);
+                    }
+                }
+                for (ZoneMonitor::Area const& area : limited[i])
+                {
+                    if (stay_filter_.isOver(track.id(), area.zoneId))
+                    {
+                        addAlarm(area);
                     }
                 }
                 bool const isAlert{!alarmAreas.empty()};
@@ -835,6 +888,16 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 for (ZoneMonitor::Area const& area : forbidden)
                 {
                     if (std::find(entered.begin(), entered.end(), area.zoneId) != entered.end())
+                    {
+                        notify(area);
+                    }
+                }
+
+                alert.type   = AlertType::LongStay;
+                alert.action = "Stayed";
+                for (ZoneMonitor::Area const& area : limited[i])
+                {
+                    if (stay_filter_.hasJustReached(track.id(), area.zoneId))
                     {
                         notify(area);
                     }
