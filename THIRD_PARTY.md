@@ -9,16 +9,17 @@ It is not legal advice.
 | Use | Allowed? |
 |---|---|
 | Non-commercial research on your own | Nothing found that forbids it |
-| Any other private use, for example watching over a relative | Not clear: some training data of the pose model is for research only |
+| Any other private use, for example watching over a relative | Not clear, because of the training data of the pose model and point 3 |
 | Publishing the trained models | Not before the open points below are solved |
 | Selling ZoneGuard, or using it in a business | **Not with the current pose model** before point 1 is solved, and the code ported from the original project needs its author's permission |
 
 ## Open points
 
 1. **Pose model: RTMPose.** Code and model come from MMPose under Apache-2.0. This model
-   learned from seven public datasets, among them Halpe, whose authors allow only
-   non-commercial use. Whether that also limits a trained model is not settled. A model
-   trained on other data would avoid the question.
+   learned from seven public datasets whose terms could not all be confirmed. One of them,
+   Halpe, states no licence, and such datasets are often meant for research only. Whether
+   that also limits a trained model is not settled. A model trained on data with clear
+   terms would avoid the question.
 2. **Earlier person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. The app no
    longer uses it. Its weights were in this repository until December 2026 and are still
    in its history; the training and export scripts in `tools/export` still need Ultralytics.
@@ -28,8 +29,8 @@ It is not legal advice.
 4. **Training videos: Le2i.** The action model learned from this dataset. Its terms
    could not be confirmed; copies of it on the internet state different ones.
 5. **History of this repository.** Besides those weights, it still holds the first person
-   detector, `assets/demo.gif`, a real video of unknown origin, and the earlier tracking
-   code, which came from [Deep SORT](https://github.com/nwojke/deep_sort) (GPL-3.0). All
+   detector, `assets/demo.gif`, a real video of unknown origin, the earlier pose
+   code from the original project, and the earlier tracking code, which came from [Deep SORT](https://github.com/nwojke/deep_sort) (GPL-3.0). All
    were removed from the current version. The new tracking code (`tracker.*`,
    `box_motion.*` and `pairing.*` in `src/core`) was designed and written anew, but not by
    somebody who had never seen the old code.
@@ -85,28 +86,3 @@ internet; none of its code is included.
 | `assets/alarm.wav` | Made by `tools/make_alarm.py` |
 | `assets/demo-app.*`, `desktop/test/app/room.jpg` | Drawn for this project, no real people |
 | `desktop/resources/*` | Made by `desktop/tools/make-icons.mjs` |
-
-## Notice for the code ported from `SPPE/`
-
-```
-MIT License
-
-Copyright (c) 2018 Jeff-sjtu
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.```
