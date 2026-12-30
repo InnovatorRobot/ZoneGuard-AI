@@ -55,7 +55,7 @@ export class Store {
     this.nextAlertId = this.firstNewId;
     this.state = {
       engine: 'starting',
-      canStart: false,
+      fallModel: false,
       modelProblems: [],
       phase: 'stopped',
       source: '0',
@@ -97,7 +97,7 @@ export class Store {
   onEngineMessage(message: EngineMessage): void {
     switch (message.type) {
       case 'ready':
-        this.set({ engine: 'ready', canStart: message.canStart, modelProblems: message.modelProblems });
+        this.set({ engine: 'ready', fallModel: message.fallModel, modelProblems: message.modelProblems });
         if (this.wantedSource !== null) {
           this.events.command({ type: 'start', source: this.wantedSource });
         }

@@ -18,6 +18,7 @@
 #include "core/absence_filter.h"
 #include "core/entry_filter.h"
 #include "core/fall_filter.h"
+#include "core/fall_rules.h"
 #include "core/notification.h"
 #include "core/pose_estimator.h"
 #include "core/stay_filter.h"
@@ -69,8 +70,8 @@ class Pipeline
     /**
      * Load models. `modelsDir` holds detector.onnx etc. Only before start().
      *
-     * Returns whether people can be found and followed. Without the action model
-     * this still works, but falls are not recognised: see modelProblems().
+     * Returns whether monitoring can start. The action model is optional: without
+     * it, `FallRules` recognise falls.
      */
     bool loadModels(std::string const& modelsDir);
 
@@ -82,6 +83,9 @@ class Pipeline
 
     /** The models that could not be used in the last loadModels(). */
     std::vector<ModelProblem> const& modelProblems() const { return model_problems_; }
+
+    /** Whether a trained model recognises falls. It says how sure it is, rules do not. */
+    bool usesActionModel() const { return action_loaded_; }
 
     void start();
     void stop();
@@ -213,7 +217,8 @@ class Pipeline
 
     AbsenceFilter absence_filter_{};  // worker thread only
     StayFilter stay_filter_{};    // worker thread only
-    double stay_clock_ms_{0.0};   // worker thread only: the time of the pictures
+    double clock_ms_{0.0};        // worker thread only: the time of the pictures
+    FallRules fall_rules_{};      // worker thread only
     EntryFilter entry_filter_{};  // worker thread only
     FallFilter fall_filter_{};  // worker thread only
 

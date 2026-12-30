@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Store } from '../src/main/store';
-import { coverageOf, describeSource, modeOf, notMonitoringReason } from '../src/shared/status';
+import { coverageOf, describeSource, modeOf } from '../src/shared/status';
 import type { Alert, EngineCommand, EngineMessage, ModelProblem, Phase, Zone } from '../src/shared/types';
 
 let commands: EngineCommand[];
@@ -29,8 +29,8 @@ const CAMERA = 'rtsp://user:secret@cam/1';
 const SHOWN = 'rtsp://***@cam/1';
 
 const send = (message: EngineMessage) => store.onEngineMessage(message);
-const ready = (modelProblems: ModelProblem[] = [], canStart = modelProblems.length === 0) =>
-  send({ type: 'ready', protocol: 2, canStart, modelProblems });
+const ready = (modelProblems: ModelProblem[] = []) =>
+  send({ type: 'ready', protocol: 6, fallModel: false, modelProblems });
 const phase = (value: Phase, more: { error?: string; ended?: boolean; zones?: Zone[] } = {}) =>
   send({
     type: 'state',
@@ -175,33 +175,23 @@ test('missing models say that nobody is monitored', () => {
   expect(modeOf(store.state)).toBe('lost');
 });
 
-test('without the action model it runs but never claims to monitor', () => {
-  ready([{ path: 'action.onnx', reason: '' }], true);
-  phase('running');
-  expect(modeOf(store.state)).toBe('lost');
-  expect(notMonitoringReason(store.state)).toContain('Falls are not recognised');
-});
-
-test('entering a no-entry zone works without the action model, and the app says so', () => {
-  ready([{ path: 'action.onnx', reason: '' }], true);
+test('zones with a rule of their own raise alerts', () => {
+  ready();
   phase('running', { zones: [zone('noEntry', true)] });
-  expect(modeOf(store.state)).toBe('zonesOnly');
+  expect(modeOf(store.state)).toBe('monitoring');
   send({ type: 'alert', kind: 'entry', person: 2, zoneId: 1, zone: 'Pool' });
   expect(modeOf(store.state)).toBe('alarm');
   expect(store.state.alerts[0]).toMatchObject({ title: 'No-entry zone entered', detail: 'Pool, Person 2', status: 'open' });
   store.acknowledge();
   phase('running', { zones: [zone('timeLimit', true)] });
-  expect(modeOf(store.state)).toBe('zonesOnly');
+  expect(modeOf(store.state)).toBe('monitoring');
   send({ type: 'alert', kind: 'stay', person: 2, zoneId: 1, zone: 'Bath' });
   expect(store.state.alerts[0]).toMatchObject({ title: 'Stayed too long', detail: 'Bath, Person 2', status: 'open' });
   store.acknowledge();
   phase('running', { zones: [zone('absence', true)] });
-  expect(modeOf(store.state)).toBe('zonesOnly');
+  expect(modeOf(store.state)).toBe('monitoring');
   send({ type: 'alert', kind: 'absence', zoneId: 1, zone: 'Kitchen' });
   expect(store.state.alerts[0]).toMatchObject({ title: 'Nobody seen', detail: 'Kitchen', status: 'open' });
-  store.acknowledge();
-  phase('running', { zones: [zone('noEntry', false)] });
-  expect(modeOf(store.state)).toBe('lost');
 });
 
 test('what is watched follows the rules of the engine', () => {

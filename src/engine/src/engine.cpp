@@ -17,7 +17,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{5};
+constexpr int kProtocolVersion{6};
 constexpr std::size_t kMaxZones{100};
 
 QString const kStopped{QStringLiteral("stopped")};
@@ -193,7 +193,7 @@ Engine::Engine(MessageWriter::Sink sink,
     }
     QJsonObject ready{typed("ready")};
     ready.insert(QStringLiteral("protocol"), kProtocolVersion);
-    ready.insert(QStringLiteral("canStart"), models_ready_);
+    ready.insert(QStringLiteral("fallModel"), pipeline_.usesActionModel());
     ready.insert(QStringLiteral("modelProblems"), problems);
     writer_.send(ready);
     sendSettings();
@@ -391,7 +391,7 @@ void Engine::onAlert(Core::Alert const& alert)
     }
     message.insert(QStringLiteral("zoneId"), alert.zoneId);
     message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
-    if (alert.type == Core::AlertType::Fall || alert.type == Core::AlertType::PersonOnGround)
+    if (alert.confidence > 0.0F)
     {
         message.insert(QStringLiteral("score"), static_cast<double>(alert.confidence));
     }

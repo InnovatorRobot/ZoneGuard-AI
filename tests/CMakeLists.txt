@@ -12,6 +12,7 @@ include(GoogleTest)
 add_executable(core_tests
     zone_test.cpp
     fall_filter_test.cpp
+    fall_rules_test.cpp
     absence_filter_test.cpp
     entry_filter_test.cpp
     stay_filter_test.cpp

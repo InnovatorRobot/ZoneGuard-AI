@@ -181,7 +181,10 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
     // --- Processing pipeline (own worker thread) ---
     pipeline_ = std::make_unique<Pipeline>();
     models_ready_ = pipeline_->loadModels(resolveModelsDir().toStdString());
-    if (pipeline_->modelProblems().empty())
+    // Rules do not say how sure they are.
+    fall_confidence_spin_->setEnabled(pipeline_->usesActionModel());
+    lying_confidence_spin_->setEnabled(pipeline_->usesActionModel());
+    if (models_ready_)
     {
         status_label_->setText(tr("Models loaded"));
     }
@@ -193,15 +196,12 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
             problems << QString::fromStdString(path + ": " +
                                                (reason.empty() ? "The file is missing" : reason));
         }
-        missing_models_ =
-            (models_ready_ ? tr("Falls are not recognised. "
-                                "Only zones with a rule of their own raise alerts.")
-                           : tr("Fall detection is unavailable.")) +
-            tr(" These models cannot be used:\n%1\n"
+        model_problem_ =
+            tr("Fall detection is unavailable. These models cannot be used:\n%1\n"
                "Add the right files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
                 .arg(problems.join(QLatin1Char('\n')));
         updateBanner();
-        start_stop_button_->setEnabled(models_ready_);
+        start_stop_button_->setEnabled(false);
         status_label_->setText(tr("Not monitoring: models missing or wrong"));
     }
 
@@ -629,8 +629,8 @@ QWidget* MainWindow::buildSettingsPage()
     lying_time_spin_->setObjectName(QStringLiteral("lyingTime"));
 
     add_section(tr("Advanced"),
-                tr("Predictions below these scores are ignored. Real falls can score under "
-                   "10 %, so higher values may miss them."));
+                tr("Only for a trained fall model: predictions below these scores are ignored. "
+                   "Real falls can score under 10 %, so higher values may miss them."));
     fall_confidence_spin_  = add_spin(new QSpinBox(page),
                                      tr("Lowest score for a fall"),
                                      percent,
@@ -858,7 +858,7 @@ void MainWindow::updateBanner()
 {
     QStringList problems{};
     for (QString const& problem :
-         {missing_models_, model_problem_, camera_problem_, speed_problem_, settings_problem_, save_problem_})
+         {model_problem_, camera_problem_, speed_problem_, settings_problem_, save_problem_})
     {
         if (!problem.isEmpty())
         {
@@ -869,8 +869,7 @@ void MainWindow::updateBanner()
     problem_banner_->setVisible(!problems.isEmpty());
     setStyleProperty(*problem_banner_,
                      "critical",
-                     !missing_models_.isEmpty() || !model_problem_.isEmpty() ||
-                         !camera_problem_.isEmpty());
+                     !model_problem_.isEmpty() || !camera_problem_.isEmpty());
     updateStatus();
 }
 
@@ -884,15 +883,7 @@ void MainWindow::updateStatus()
     // A shape and words as well as a colour, for people who see colours differently.
     QString text{};
     char const* state{"idle"};
-    // These zones work without the action model, falls are not recognised.
-    bool const zonesOnly{!missing_models_.isEmpty() && models_ready_ &&
-                         std::any_of(zones_.begin(), zones_.end(), [](Core::Zone const& zone) {
-                             return zone.enabled && (zone.type == Core::ZoneType::NoEntry ||
-                                                     zone.type == Core::ZoneType::TimeLimit ||
-                                                     zone.type == Core::ZoneType::Absence);
-                         })};
-    if ((!missing_models_.isEmpty() && !zonesOnly) || !model_problem_.isEmpty() ||
-        !camera_problem_.isEmpty())
+    if (!model_problem_.isEmpty() || !camera_problem_.isEmpty())
     {
         text  = tr("\u25B2 Not monitoring");
         state = "problem";
@@ -918,8 +909,8 @@ void MainWindow::updateStatus()
     }
     else
     {
-        text  = zonesOnly ? tr("\u25B2 Watching zones only") : tr("\u25CF Monitoring");
-        state = zonesOnly ? "warning" : "ok";
+        text  = tr("\u25CF Monitoring");
+        state = "ok";
     }
     status_pill_->setText(text);
     setStyleProperty(*status_pill_, "state", state);

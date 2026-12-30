@@ -49,9 +49,10 @@ their joints (42 MB):
 python3 tools/get_models.py
 ```
 
-**The model that recognises falls is not available yet**
-([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). Until then ZoneGuard finds and
-follows people, but only zones with a rule of their own raise alerts. More in [docs/models.md](docs/models.md).
+More in [docs/models.md](docs/models.md).
+
+**ZoneGuard misses some falls and raises false alarms.** Don't rely on it alone for
+somebody's safety. [docs/falls.md](docs/falls.md) says how well it works and where it fails.
 
 ## Two apps
 
@@ -82,7 +83,7 @@ Camera / Video / RTSP
   Tracker          (expected position, 1.2 s of poses per person)
         │
         ▼
-  Action recognizer (Two-Stream ST-GCN)        → 7 actions incl. "Fall Down"
+  Fall rules       (how far the body drops, and whether it lies flat)
         │
         ▼
   Fall confirmation (0.2 s of agreeing predictions)
@@ -107,20 +108,17 @@ Select a zone in the list to rename it and to choose its type:
 - **No entry** (pool, workshop): somebody standing there for half a second raises an
   alert, once per visit. What counts is where the feet are, so draw the zone on the floor.
   In the new app you can limit this to certain times, for example 22:00 to 06:00 on the
-  clock of this computer. Falls raise alerts at any time. This also works without the
-  model that recognises falls.
-- **Time limit** (bathroom, front door): staying longer than the chosen minutes raises an
+  clock of this computer. Falls raise alerts at any time.
+- **Time limit** (front door, stairs): staying longer than the chosen minutes raises an
   alert, once per stay; the feet count here too. If the camera loses sight of somebody, the
   time goes on when a person appears in the zone again within a minute. So somebody who
   takes over the place unseen can get the time of the person before. The time starts again
-  after two seconds outside the zone, and when ZoneGuard is started again. Works without
-  the model that recognises falls.
+  after two seconds outside the zone, and when ZoneGuard is started again.
 - **Nobody seen** (a whole room): an alert when nobody was in the zone for the chosen hours,
   once per absence. In the new app you can limit it to certain times, for example 08:00 to
   22:00; the time then starts from zero every day. It pauses while the camera is lost or a
   model fails, and starts again when ZoneGuard is started again. In the dark nobody is
-  seen either, and a coat on a chair can be mistaken for a person. Works without the model
-  that recognises falls.
+  seen either, and a coat on a chair can be mistaken for a person.
 - **Rest area** (bed, sofa): lying down is normal; falls still raise alerts.
 - **Ignore**: nothing raises alerts, even where it overlaps another zone.
 
@@ -214,21 +212,18 @@ Many countries have rules about cameras at home, at work and in care, so check y
 
 ## Fall confirmation
 
-One prediction is not enough to alert. By default "Fall Down" must be predicted
-for about 0.2 seconds; "Lying Down" can support a fall but not confirm one alone.
-The time and the minimum scores can be changed under **Settings**. Scores for real
-falls can be very low (often 7-30 % in the older demo above), so raise the minimum
-with care.
+A fall means: the body lies flat, and shortly before the shoulders were at least 1.1
+torso lengths higher. Sitting down or going to bed drops less. The body must be seen like
+this for about 0.2 seconds, which can be changed under **Settings**. The rules and their
+results are in [docs/falls.md](docs/falls.md).
 
 Someone who lies outside a rest area for 10 seconds raises a separate "person on
 the ground" alert, even if no fall was seen. That time can be changed too.
 
 ## Frame rate
 
-The action model was trained on 25 FPS video (the Le2i fall dataset) and looks at
-30 poses, about 1.2 seconds. Poses are resampled to that rate, so cameras with
-other frame rates work too. A banner warns when fewer than 8 frames per second
-are analysed, because a fall can then be missed.
+A banner warns when fewer than 8 frames per second are analysed, because a fall can then
+be missed.
 Several people in view make it slower, see [docs/speed.md](docs/speed.md).
 
 ## Saved zones and settings
@@ -367,7 +362,8 @@ ZoneGuard-AI/
 │   │   ├── pairing.*       # who is who in the next frame
 │   │   ├── duplicates.*    # one measurement per person
 │   │   ├── session.*       # opens a model on the CPU or graphics card
-│   │   ├── action_recognizer.* # Two-Stream ST-GCN action recognizer
+│   │   ├── fall_rules.*    # recognises falls and lying from the joints
+│   │   ├── action_recognizer.* # optional: a trained fall model instead of the rules
 │   │   ├── fall_filter.*  # confirms a fall over several predictions
 │   │   ├── zone.*          # monitoring zones (ROI) + containment checks
 │   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
