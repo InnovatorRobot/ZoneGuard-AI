@@ -6,8 +6,8 @@
 | `pose.onnx` | RTMPose-s | 13 joints of each person | `python3 tools/get_models.py` |
 | `action.onnx` | ST-GCN | Falls, from 1.2 seconds of poses | Not available ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)) |
 
-Without `action.onnx`, ZoneGuard finds and follows people but **does not recognise falls
-and raises no alerts**. Both apps say so the whole time.
+Without `action.onnx`, ZoneGuard finds and follows people but **does not recognise
+falls**. Only entering a no-entry zone raises alerts. Both apps say so the whole time.
 
 Read [THIRD_PARTY.md](../THIRD_PARTY.md) before you use the models for anything but tests.
 

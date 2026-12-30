@@ -15,7 +15,9 @@ namespace Core
 enum class AlertType
 {
     Fall,
-    PersonOnGround  // lying for a long time outside a rest zone, no fall seen
+    PersonOnGround,  // lying for a long time outside a rest zone, no fall seen
+    // Somebody is in a no-entry zone.
+    Entry
 };
 
 /** Short English description, e.g. "Fall detected". */

@@ -16,7 +16,8 @@ enum class ZoneType
 {
     Monitor,  // falls and long lying raise alerts
     Rest,     // bed or sofa: lying down is normal, falls still raise alerts
-    Ignore    // nothing raises alerts here
+    Ignore,   // nothing raises alerts here
+    NoEntry   // like Monitor, and entering raises an alert too
 };
 
 /**
@@ -34,6 +35,13 @@ struct Zone
     ZoneType type{ZoneType::Monitor};
     // Unique among the zones of a source, from 1; 0 stands for the full frame.
     std::int32_t id{0};
+    // When entering a NoEntry zone raises an alert, in minutes after midnight. The
+    // time may span midnight; two equal values mean always.
+    std::int32_t alertFrom{0};
+    std::int32_t alertTo{0};
+
+    /** Whether entering raises an alert at this minute of the day. */
+    bool forbidsEntryAt(std::int32_t minuteOfDay) const;
 
     /** True when a normalized point lies inside (or on) the polygon. */
     bool containsNormalized(cv::Point2f normalizedPoint) const;
@@ -90,6 +98,14 @@ class ZoneMonitor
      * `kFullFrameName`; with one, even if disabled, only zones are monitored.
      */
     Coverage coverageAt(cv::Point2f pixelPoint, cv::Size frameSize) const;
+
+    /**
+     * The no-entry zones that forbid standing at the pixel point now. Use the feet:
+     * the body of somebody in front of a zone can cover it. Ignore zones win again.
+     */
+    std::vector<Area> forbiddenAt(cv::Point2f feet,
+                                  cv::Size frameSize,
+                                  std::int32_t minuteOfDay) const;
 
     static constexpr char const* kFullFrameName{"Full frame"};
 

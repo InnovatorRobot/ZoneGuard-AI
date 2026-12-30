@@ -39,8 +39,10 @@ AppSettings example()
     settings.zones[settings.lastSourceKey] = {
         Zone{"Bett \"groß\"", {{0.0F, 0.0F}, {1.0F, 0.25F}, {0.5F, 1.0F}},
              false,
-             ZoneType::Rest,
-             7}};
+             ZoneType::NoEntry,
+             7,
+             22 * 60,
+             6 * 60 + 30}};
     return settings;
 }
 
@@ -63,7 +65,9 @@ TEST_F(SettingsStoreTest, SettingsSurviveARoundTrip)
     Zone const& zone{loaded.zones.at("rtsp://cam/live").front()};
     EXPECT_EQ(zone.id, 7);
     EXPECT_EQ(zone.name, "Bett \"groß\"");
-    EXPECT_EQ(zone.type, ZoneType::Rest);
+    EXPECT_EQ(zone.type, ZoneType::NoEntry);
+    EXPECT_EQ(zone.alertFrom, 22 * 60);
+    EXPECT_EQ(zone.alertTo, 6 * 60 + 30);
     EXPECT_FALSE(zone.enabled);
     EXPECT_EQ(zone.polygon, example().zones.at("rtsp://cam/live").front().polygon);
 }
@@ -85,13 +89,15 @@ TEST_F(SettingsStoreTest, DamagedFilesGiveTheDefaultsAndAreKept)
     file.close();
 
     QByteArray badType{good};
-    badType.replace("\"rest\"", "\"other\"");
+    badType.replace("\"noEntry\"", "\"other\"");
+    QByteArray badTime{good};
+    badTime.replace("1320", "1440");
     QByteArray badPoint{good};
     badPoint.replace("0.25", "9.25");
     QByteArray newer{good};
     newer.replace("\"version\": 1", "\"version\": 2");
     for (QByteArray const& content :
-         {QByteArray{}, QByteArray{"[]"}, good.left(good.size() / 2), badType, badPoint, newer})
+         {QByteArray{}, QByteArray{"[]"}, good.left(good.size() / 2), badType, badTime, badPoint, newer})
     {
         ASSERT_NE(content, good);
         write(content);

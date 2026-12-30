@@ -3,10 +3,15 @@ import { nearestLine, zoneProblem } from '../shared/geometry';
 import type { Point, Zone, ZoneType } from '../shared/types';
 import type { Draft } from './draft';
 import { type Picture, useSize } from './hooks';
-import { Bed, Eye, EyeOff } from './icons';
+import { Bed, CircleSlash2, Eye, EyeOff } from './icons';
 
-const ZONE_ICONS = { monitor: Eye, rest: Bed, ignore: EyeOff } satisfies Record<ZoneType, unknown>;
-const DASHES: Record<ZoneType, string | undefined> = { monitor: undefined, rest: '8 8', ignore: '.1 7' };
+const ZONE_ICONS = { monitor: Eye, noEntry: CircleSlash2, rest: Bed, ignore: EyeOff } satisfies Record<ZoneType, unknown>;
+const DASHES: Record<ZoneType, string | undefined> = {
+  monitor: undefined,
+  noEntry: '16 7',
+  rest: '8 8',
+  ignore: '.1 7',
+};
 
 /** Fits the picture into the space without cutting anything off. */
 function fit(width: number, height: number, ratio: number) {

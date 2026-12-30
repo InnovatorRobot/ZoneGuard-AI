@@ -17,7 +17,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{2};
+constexpr int kProtocolVersion{3};
 constexpr std::size_t kMaxZones{100};
 
 QString const kStopped{QStringLiteral("stopped")};
@@ -367,12 +367,16 @@ void Engine::onAlert(Core::Alert const& alert)
     // On the worker thread, so an alert never waits for anything else.
     QJsonObject message{typed("alert")};
     message.insert(QStringLiteral("kind"),
-                   alert.type == Core::AlertType::Fall ? QStringLiteral("fall")
-                                                       : QStringLiteral("ground"));
+                   alert.type == Core::AlertType::Fall    ? QStringLiteral("fall")
+                   : alert.type == Core::AlertType::Entry ? QStringLiteral("entry")
+                                                          : QStringLiteral("ground"));
     message.insert(QStringLiteral("person"), alert.trackId);
     message.insert(QStringLiteral("zoneId"), alert.zoneId);
     message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
-    message.insert(QStringLiteral("score"), static_cast<double>(alert.confidence));
+    if (alert.type != Core::AlertType::Entry)
+    {
+        message.insert(QStringLiteral("score"), static_cast<double>(alert.confidence));
+    }
     writer_.send(message);
 }
 

@@ -25,7 +25,10 @@ constexpr int kVersion{1};
 // Same order as Core::ZoneType.
 QStringList const kZoneTypes{QStringLiteral("monitor"),
                              QStringLiteral("rest"),
-                             QStringLiteral("ignore")};
+                             QStringLiteral("ignore"),
+                             QStringLiteral("noEntry")};
+
+constexpr int kMinutesPerDay{24 * 60};
 
 QString tr(char const* text)
 {
@@ -45,6 +48,8 @@ QJsonObject zoneToJson(Core::Zone const& zone)
             {QStringLiteral("name"), QString::fromStdString(zone.name)},
             {QStringLiteral("type"), kZoneTypes.at(static_cast<int>(zone.type))},
             {QStringLiteral("enabled"), zone.enabled},
+            {QStringLiteral("alertFrom"), zone.alertFrom},
+            {QStringLiteral("alertTo"), zone.alertTo},
             {QStringLiteral("points"), points}};
 }
 
@@ -66,6 +71,14 @@ std::optional<Core::Zone> zoneFromJson(QJsonValue const& value)
     }
     zone.type    = static_cast<Core::ZoneType>(type);
     zone.enabled = enabled.toBool();
+    // Zones from before there were no-entry zones have no times.
+    zone.alertFrom = object.value(QStringLiteral("alertFrom")).toInt(0);
+    zone.alertTo   = object.value(QStringLiteral("alertTo")).toInt(0);
+    if (zone.alertFrom < 0 || zone.alertFrom >= kMinutesPerDay || zone.alertTo < 0 ||
+        zone.alertTo >= kMinutesPerDay)
+    {
+        return std::nullopt;
+    }
     for (QJsonValue const& point : points)
     {
         QJsonArray const pair = point.toArray();

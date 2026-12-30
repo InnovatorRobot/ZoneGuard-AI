@@ -46,6 +46,7 @@ export function messageFor(alert: Alert, reminder: boolean): { title: string; me
   const place = {
     fall: alert.detail.split(', Person')[0]!,
     ground: alert.detail.split(', Person')[0]!,
+    entry: alert.detail.split(', Person')[0]!,
     offline: 'Nobody is being monitored',
     test: 'Phone alerts work',
   }[alert.kind];

@@ -60,6 +60,8 @@ const zone = (type: Zone['type'], enabled: boolean): Zone => ({
   type,
   enabled,
   points: [],
+  alertFrom: 0,
+  alertTo: 0,
 });
 
 test('a fall stays in the title bar until it is acknowledged', () => {
@@ -176,6 +178,18 @@ test('without the action model it runs but never claims to monitor', () => {
   phase('running');
   expect(modeOf(store.state)).toBe('lost');
   expect(notMonitoringReason(store.state)).toContain('Falls are not recognised');
+});
+
+test('entering a no-entry zone works without the action model, and the app says so', () => {
+  ready([{ path: 'action.onnx', reason: '' }], true);
+  phase('running', { zones: [zone('noEntry', true)] });
+  expect(modeOf(store.state)).toBe('entryOnly');
+  send({ type: 'alert', kind: 'entry', person: 2, zoneId: 1, zone: 'Pool' });
+  expect(modeOf(store.state)).toBe('alarm');
+  expect(store.state.alerts[0]).toMatchObject({ title: 'No-entry zone entered', detail: 'Pool, Person 2', status: 'open' });
+  store.acknowledge();
+  phase('running', { zones: [zone('noEntry', false)] });
+  expect(modeOf(store.state)).toBe('lost');
 });
 
 test('what is watched follows the rules of the engine', () => {

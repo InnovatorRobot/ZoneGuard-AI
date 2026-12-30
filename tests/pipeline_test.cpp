@@ -361,4 +361,27 @@ TEST_F(PipelineTest, PeopleAreFollowedWithoutTheActionModel)
     EXPECT_EQ(people, 1);
     std::filesystem::remove_all(folder);
 }
+
+// The person stands in the middle, their feet near the lower edge of the box.
+TEST_F(PipelineTest, EnteringANoEntryZoneAlertsOncePerVisitWithoutTheActionModel)
+{
+    std::filesystem::path const folder{std::filesystem::temp_directory_path() /
+                                       "zoneguard-entry"};
+    std::filesystem::remove_all(folder);
+    std::filesystem::copy(dataDir("clean"), folder);
+    std::filesystem::remove(folder / "action.onnx");
+    Zone floor{square("Floor", 0.6F, 0.9F, ZoneType::NoEntry)};
+    floor.polygon = {{0.3F, 0.6F}, {0.7F, 0.6F}, {0.7F, 0.9F}, {0.3F, 0.9F}};
+    floor.id      = 5;
+    Zone wall{floor};  // only the upper body is in front of it
+    wall.name    = "Wall";
+    wall.id      = 6;
+    wall.polygon = {{0.3F, 0.1F}, {0.7F, 0.1F}, {0.7F, 0.5F}, {0.3F, 0.5F}};
+    pipeline_.setZones({floor, wall});
+    start(folder.string());
+    EXPECT_EQ(feed(true, 100), (Counts{{"Floor", 1}}));
+    EXPECT_EQ(last_type_, AlertType::Entry);
+    EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
+    std::filesystem::remove_all(folder);
+}
 }  // namespace

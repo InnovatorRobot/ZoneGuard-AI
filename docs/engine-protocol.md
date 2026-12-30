@@ -1,4 +1,4 @@
-# Engine protocol (version 2)
+# Engine protocol (version 3)
 
 `zoneguard-engine` is ZoneGuard without a window. It owns the camera, the
 detection, the zones and `settings.json`. The Electron app in `desktop/` starts
@@ -45,9 +45,10 @@ pictures; `J` messages always arrive, in order.
 | `state` | `phase` (`stopped`, `connecting`, `running`), `source`, `sourceKey`, `zones`, `error`, `ended` (a video file is finished) |
 | `zones` | `zones` as they are used now, `problem` (why the last change was refused) |
 | `problems` | `model`, `cameraLost`, `stalled` (no picture processed for 10 seconds), `slowFps` (0 if fast enough), `settings`, `save`. Empty, false or 0 means no problem. |
-| `alert` | `kind`: `fall`, `ground` (lying too long) or `offline` (camera lost for 30 seconds). The first two add `person`, `zoneId`, `zone` and `score` (0 to 1). |
+| `alert` | `kind`: `fall`, `ground` (lying too long), `entry` (somebody is in a no-entry zone) or `offline` (camera lost for 30 seconds). The first three add `person`, `zoneId` and `zone`; the first two also `score` (0 to 1). |
 | `alive` | Sent every second. Without it the engine hangs and should be restarted. |
 | `error` | `message`: a command was not understood. |
 
-A zone has `id`, `name`, `type` (`monitor`, `rest`, `ignore`), `enabled` and
-`points` (`[[x, y], …]`).
+A zone has `id`, `name`, `type` (`monitor`, `noEntry`, `rest`, `ignore`), `enabled`,
+`points` (`[[x, y], …]`), `alertFrom` and `alertTo`: when entering a no-entry zone raises
+an alert, in minutes after midnight. Without them, or with two equal values, always.

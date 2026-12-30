@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import type { Alert } from '../shared/types';
 
-const KINDS = ['fall', 'ground', 'offline', 'test'];
+const KINDS = ['fall', 'ground', 'entry', 'offline', 'test'];
 const STATUSES = ['open', 'acknowledged', 'info'];
 
 function isAlert(value: unknown): value is Alert {

@@ -28,6 +28,7 @@ const video = (name, seconds) => {
   return path;
 };
 const long = video('living-room.avi', 300);
+const pool = video('pool.avi', 60);
 const short = video('short.avi', 3);
 
 // Chromium's sandbox does not work as root. On GitHub's computers it only works
@@ -436,6 +437,39 @@ try {
     await text('No alerts yet');
     await eventually(() => pictures().length === 0, 'the pictures are gone');
     await app.close();
+  });
+
+  await step('entering a no-entry zone, without the fall model and with times', async () => {
+    const minute = 60_000;
+    const at = (offset) => new Date(Date.now() + offset).toTimeString().slice(0, 5);
+    await open(join(folder, 'no-action'));
+    await start(pool);
+    await mode('lost');
+    await page.getByRole('radio', { name: 'Zones' }).click();
+    await page.locator('.person').waitFor(); // else there is no picture to draw on
+    await button('Add zone').click();
+    for (const [x, y] of [[0.2, 0.6], [0.8, 0.6], [0.8, 1], [0.2, 1]]) await click(x, Math.min(y, 0.995));
+    await page.getByLabel('Name').fill('Pool');
+    await page.getByRole('radio', { name: 'No entry' }).click();
+    // First at a time that is not now: nothing happens.
+    await page.getByRole('switch', { name: 'Only at certain times' }).click();
+    await page.getByLabel('From').fill(at(120 * minute));
+    await page.getByLabel('Until').fill(at(180 * minute));
+    await shot('no-entry-form');
+    await button('Finish').click();
+    await mode('entryOnly');
+    await page.waitForTimeout(2500);
+    await mode('entryOnly');
+    await page.getByRole('button', { name: /^Pool/ }).click();
+    await page.getByLabel('Until').fill(at(60 * minute)); // from in 2 hours until in 1 hour: now
+    await mode('alarm');
+    await text(/^Pool, Person \d+, /);
+    await page.waitForTimeout(500);
+    await shot('no-entry');
+    await button('Acknowledge').click();
+    await page.waitForTimeout(6500); // longer than the repeat time: the visit counts once
+    await mode('entryOnly');
+    await app.evaluate(({ app: electron }) => electron.exit());
   });
 
   assert.deepEqual(errors, []);

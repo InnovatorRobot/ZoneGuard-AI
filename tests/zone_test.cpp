@@ -120,4 +120,46 @@ TEST(FindProblem, RefusesShapesThatCannotWork)
     EXPECT_EQ(findProblem(square("Dot", 0.5F, 0.52F).polygon), PolygonProblem::TooSmall);
     EXPECT_EQ(findProblem({{0.1F, 0.1F}, {0.5F, 0.5F}, {0.9F, 0.9F}}), PolygonProblem::TooSmall);
 }
+
+TEST(ZoneMonitor, OnlyNoEntryZonesForbidStandingThere)
+{
+    ZoneMonitor monitor{};
+    cv::Size const size{100, 100};
+    monitor.setZones({square("Room", 0.0F, 1.0F), square("Pool", 0.4F, 0.6F, true, ZoneType::NoEntry)});
+    ASSERT_EQ(monitor.forbiddenAt({50.0F, 50.0F}, size, 0).size(), 1U);
+    EXPECT_EQ(monitor.forbiddenAt({50.0F, 50.0F}, size, 0).front().name, "Pool");
+    EXPECT_TRUE(monitor.forbiddenAt({20.0F, 20.0F}, size, 0).empty());
+    // Falls count there too, and an ignored area wins as always.
+    EXPECT_EQ(monitor.coverageAt({50.0F, 50.0F}, size).areas.size(), 2U);
+    monitor.setZones({square("Pool", 0.4F, 0.6F, true, ZoneType::NoEntry),
+                      square("Door", 0.4F, 0.6F, true, ZoneType::Ignore)});
+    EXPECT_TRUE(monitor.forbiddenAt({50.0F, 50.0F}, size, 0).empty());
+}
+
+TEST(ZoneMonitor, ANoEntryZoneAloneKeepsTheFullFrameMonitored)
+{
+    ZoneMonitor monitor{};
+    monitor.setZones({square("Pool", 0.4F, 0.6F, true, ZoneType::NoEntry)});
+    auto const areas{monitor.coverageAt({20.0F, 20.0F}, {100, 100}).areas};
+    ASSERT_EQ(areas.size(), 1U);
+    EXPECT_EQ(areas.front().zoneId, 0);
+}
+
+TEST(Zone, EntryIsForbiddenOnlyAtTheChosenTimes)
+{
+    Zone zone{square("Pool", 0.4F, 0.6F, true, ZoneType::NoEntry)};
+    EXPECT_TRUE(zone.forbidsEntryAt(12 * 60));  // no times: always
+    zone.alertFrom = 22 * 60;
+    zone.alertTo   = 6 * 60;
+    EXPECT_FALSE(zone.forbidsEntryAt(22 * 60 - 1));
+    EXPECT_TRUE(zone.forbidsEntryAt(22 * 60));
+    EXPECT_TRUE(zone.forbidsEntryAt(0));
+    EXPECT_FALSE(zone.forbidsEntryAt(6 * 60));
+    zone.alertFrom = 9 * 60;
+    zone.alertTo   = 17 * 60;
+    EXPECT_TRUE(zone.forbidsEntryAt(12 * 60));
+    EXPECT_FALSE(zone.forbidsEntryAt(20 * 60));
+    zone.type = ZoneType::Monitor;
+    EXPECT_FALSE(zone.forbidsEntryAt(12 * 60));
+}
 }  // namespace

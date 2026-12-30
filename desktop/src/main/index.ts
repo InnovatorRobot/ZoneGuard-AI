@@ -18,7 +18,7 @@ import {
   shell,
   Tray,
 } from 'electron';
-import { type Mode, modeOf, notMonitoringReason } from '../shared/status';
+import { type Mode, isUrgent, modeOf, notMonitoringReason } from '../shared/status';
 import type { Alert, AppState, Command, PhoneChoice } from '../shared/types';
 import { Engine } from './engine';
 import { History, toCsv } from './history';
@@ -170,7 +170,7 @@ function run(): void {
     phone.send(alert, repeated);
     if (settings.sound && !main.isDestroyed()) main.webContents.send('alarm');
     if (!settings.desktop || repeated || !Notification.isSupported()) return;
-    const urgent = alert.kind === 'fall' || alert.kind === 'ground';
+    const urgent = isUrgent(alert.kind);
     const notification = new Notification({
       title: alert.title,
       body: alert.detail,
@@ -190,6 +190,7 @@ function run(): void {
   const LABELS: Record<Mode, string> = {
     alarm: 'Alert, not acknowledged',
     lost: 'Not monitoring',
+    entryOnly: 'Watching entry only',
     slow: 'Monitoring, slow video',
     zonesOff: 'All zones off',
     monitoring: 'Monitoring',
@@ -199,6 +200,7 @@ function run(): void {
   const ICONS: Record<Mode, string> = {
     alarm: 'tray-alarm',
     lost: 'tray-lost',
+    entryOnly: 'tray-lost',
     slow: 'tray-lost',
     zonesOff: 'tray-lost',
     monitoring: 'tray-monitoring',

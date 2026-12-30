@@ -1,4 +1,4 @@
-import { describeSource } from '../shared/status';
+import { describeSource, isUrgent } from '../shared/status';
 import type { Alert, AppState, EngineCommand, EngineMessage, HistoryChoice, PhoneChoice, PhoneStatus, ThemeChoice } from '../shared/types';
 
 const MAX_ALERTS = 1000;
@@ -11,6 +11,7 @@ const STABLE_MS = 10_000;
 const TITLES: Record<Alert['kind'], string> = {
   fall: 'Fall detected',
   ground: 'Person on the ground',
+  entry: 'No-entry zone entered',
   offline: 'Camera offline',
   test: 'Test alert',
 };
@@ -192,7 +193,7 @@ export class Store {
       this.events.alerted(open, true);
       return;
     }
-    const aboutPerson = kind === 'fall' || kind === 'ground';
+    const aboutPerson = isUrgent(kind);
     const alert: Alert = {
       id: this.nextAlertId++,
       kind,
