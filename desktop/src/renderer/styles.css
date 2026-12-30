@@ -557,7 +557,11 @@ button:disabled {
 
 .zone-type .tiles {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.zone-type .hint + .field {
+  margin-top: 12px;
 }
 
 .zone-type .pair .field {

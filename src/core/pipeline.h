@@ -19,6 +19,7 @@
 #include "core/fall_filter.h"
 #include "core/notification.h"
 #include "core/pose_estimator.h"
+#include "core/stay_filter.h"
 #include "core/tracker.h"
 #include "core/zone.h"
 
@@ -90,6 +91,12 @@ class Pipeline
      * processed with a clean state.
      */
     void reset();
+
+    /**
+     * Like `reset`, but it is the same camera after `outageMs` without pictures: the
+     * time that people spend in a zone goes on.
+     */
+    void resetAfterOutage(std::int64_t outageMs);
 
     /**
      * Submit a BGR frame (deep-copied by the caller). Thread-safe; drops old.
@@ -203,6 +210,8 @@ class Pipeline
     ZoneMonitor zone_monitor_;
     FallSettings fall_settings_{};  // guarded by zones_mutex_
 
+    StayFilter stay_filter_{};    // worker thread only
+    double stay_clock_ms_{0.0};   // worker thread only: the time of the pictures
     EntryFilter entry_filter_{};  // worker thread only
     FallFilter fall_filter_{};  // worker thread only
 
@@ -219,6 +228,7 @@ class Pipeline
     std::int64_t pending_timestamp_ms_{0};
     bool has_pending_{false};
     bool reset_requested_{false};
+    std::int64_t outage_ms_{-1};  // with a reset: -1 for another source
 
     FrameCallback frame_callback_;
     ResultCallback result_callback_;

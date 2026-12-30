@@ -194,7 +194,8 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
                                                (reason.empty() ? "The file is missing" : reason));
         }
         missing_models_ =
-            (models_ready_ ? tr("Falls are not recognised. Only entering a no-entry zone raises alerts.")
+            (models_ready_ ? tr("Falls are not recognised. "
+                                "Only no-entry zones and time limits raise alerts.")
                            : tr("Fall detection is unavailable.")) +
             tr(" These models cannot be used:\n%1\n"
                "Add the right files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
@@ -227,7 +228,9 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
         QString const zoneName{QString::fromStdString(alert.zoneName)};
         QString const action{alert.type == Core::AlertType::Fall    ? tr("Fall detected")
                              : alert.type == Core::AlertType::Entry ? tr("No-entry zone entered")
-                                                                    : tr("Person on the ground")};
+                             : alert.type == Core::AlertType::LongStay
+                                 ? tr("Stayed too long")
+                                 : tr("Person on the ground")};
         std::int32_t const trackId{alert.trackId};
         QMetaObject::invokeMethod(
             this,
@@ -515,7 +518,7 @@ QWidget* MainWindow::buildZonesPage()
     zone_type_combo_ = new QComboBox(page);
     zone_type_combo_->setObjectName(QStringLiteral("zoneType"));
     zone_type_combo_->setMinimumHeight(kControlHeight);
-    zone_type_combo_->addItems({tr("Monitor"), tr("Rest area (bed, sofa)"), tr("Ignore"), tr("No entry")});
+    zone_type_combo_->addItems({tr("Monitor"), tr("Rest area (bed, sofa)"), tr("Ignore"), tr("No entry"), tr("Time limit")});
     zone_type_hint_label_ = mutedLabel({});
     auto* const details{new QFormLayout{}};
     details->setVerticalSpacing(10);
@@ -830,7 +833,7 @@ void MainWindow::onReconnected(qint64 outageMs)
     constexpr qint64 kKeepTracksMs{5000};
     if (outageMs > kKeepTracksMs)
     {
-        pipeline_->reset();
+        pipeline_->resetAfterOutage(outageMs);
     }
     camera_problem_.clear();
     if (running_)
@@ -885,12 +888,13 @@ void MainWindow::updateStatus()
     // A shape and words as well as a colour, for people who see colours differently.
     QString text{};
     char const* state{"idle"};
-    // Entering a zone is noticed without the action model, falls are not.
-    bool const entryOnly{!missing_models_.isEmpty() && models_ready_ &&
+    // These zones work without the action model, falls are not recognised.
+    bool const zonesOnly{!missing_models_.isEmpty() && models_ready_ &&
                          std::any_of(zones_.begin(), zones_.end(), [](Core::Zone const& zone) {
-                             return zone.enabled && zone.type == Core::ZoneType::NoEntry;
+                             return zone.enabled && (zone.type == Core::ZoneType::NoEntry ||
+                                                     zone.type == Core::ZoneType::TimeLimit);
                          })};
-    if ((!missing_models_.isEmpty() && !entryOnly) || !model_problem_.isEmpty() ||
+    if ((!missing_models_.isEmpty() && !zonesOnly) || !model_problem_.isEmpty() ||
         !camera_problem_.isEmpty())
     {
         text  = tr("\u25B2 Not monitoring");
@@ -917,8 +921,8 @@ void MainWindow::updateStatus()
     }
     else
     {
-        text  = entryOnly ? tr("\u25B2 Watching entry only") : tr("\u25CF Monitoring");
-        state = entryOnly ? "warning" : "ok";
+        text  = zonesOnly ? tr("\u25B2 Watching zones only") : tr("\u25CF Monitoring");
+        state = zonesOnly ? "warning" : "ok";
     }
     status_pill_->setText(text);
     setStyleProperty(*status_pill_, "state", state);
@@ -1247,6 +1251,13 @@ void MainWindow::updateZoneDetails()
             case Core::ZoneType::Ignore:
                 hint = tr("Nothing raises alerts here, not even falls.");
                 break;
+            case Core::ZoneType::TimeLimit:
+                hint = tr("Staying longer than %1 min raises an alert, and so do falls. The "
+                          "new app can change the time.")
+                           .arg(std::max(
+                               1,
+                               zones_[static_cast<std::size_t>(row)].maxStaySeconds / 60));
+                break;
             case Core::ZoneType::NoEntry:
             {
                 Core::Zone const& zone{zones_[static_cast<std::size_t>(row)]};
@@ -1346,6 +1357,10 @@ void MainWindow::refreshZoneList()
         else if (zone.type == Core::ZoneType::NoEntry)
         {
             label = tr("%1 (no entry)").arg(label);
+        }
+        else if (zone.type == Core::ZoneType::TimeLimit)
+        {
+            label = tr("%1 (time limit)").arg(label);
         }
         auto* item{new QListWidgetItem(zoneIcon(zone.type), label, zone_list_)};
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);

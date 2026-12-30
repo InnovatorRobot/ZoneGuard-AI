@@ -17,7 +17,8 @@ enum class ZoneType
     Monitor,  // falls and long lying raise alerts
     Rest,     // bed or sofa: lying down is normal, falls still raise alerts
     Ignore,   // nothing raises alerts here
-    NoEntry   // like Monitor, and entering raises an alert too
+    NoEntry,  // like Monitor, and entering raises an alert too
+    TimeLimit  // like Monitor, and staying too long raises an alert too
 };
 
 /**
@@ -39,6 +40,8 @@ struct Zone
     // time may span midnight; two equal values mean always.
     std::int32_t alertFrom{0};
     std::int32_t alertTo{0};
+    // For a TimeLimit zone: staying longer raises an alert.
+    std::int32_t maxStaySeconds{600};
 
     /** Whether entering raises an alert at this minute of the day. */
     bool forbidsEntryAt(std::int32_t minuteOfDay) const;
@@ -72,6 +75,7 @@ class ZoneMonitor
     {
         std::int32_t zoneId{0};  // 0: the full frame
         std::string name{};
+        double maxStayMs{0.0};  // only filled in by `limitedAt`
     };
 
     struct Coverage
@@ -106,6 +110,9 @@ class ZoneMonitor
     std::vector<Area> forbiddenAt(cv::Point2f feet,
                                   cv::Size frameSize,
                                   std::int32_t minuteOfDay) const;
+
+    /** The time limits that apply to somebody whose feet are at the pixel point. */
+    std::vector<Area> limitedAt(cv::Point2f feet, cv::Size frameSize) const;
 
     static constexpr char const* kFullFrameName{"Full frame"};
 

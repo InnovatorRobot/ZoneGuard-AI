@@ -1,4 +1,5 @@
-import { createLucideIcon } from 'lucide-react';
+import { BellRing, createLucideIcon, DoorOpen, type LucideIcon, Timer, VideoOff } from 'lucide-react';
+import type { AlertKind } from '../shared/types';
 
 export {
   Bed,
@@ -9,7 +10,6 @@ export {
   CircleCheck,
   CircleSlash2,
   Copy,
-  DoorOpen,
   Eye,
   EyeOff,
   Download,
@@ -32,6 +32,7 @@ export {
   Smartphone,
   Square,
   Sun,
+  Timer,
   Trash2,
   TriangleAlert,
   Undo2,
@@ -55,6 +56,15 @@ export const PersonLying = createLucideIcon('PersonLying', [
   ['path', { d: 'M9.5 15H15l3-5 3 5', key: 'body' }],
   ['path', { d: 'M2.5 20h19', key: 'ground' }],
 ]);
+
+export const ALERT_ICONS: Record<AlertKind, LucideIcon> = {
+  fall: PersonFalling,
+  ground: PersonLying,
+  entry: DoorOpen,
+  stay: Timer,
+  offline: VideoOff,
+  test: BellRing,
+};
 
 /** The logo: a zone with a point in it. */
 export function Mark({ size, stroke = 2.3 }: { size: number; stroke?: number }) {

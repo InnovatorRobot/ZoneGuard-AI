@@ -12,6 +12,7 @@ const TITLES: Record<Alert['kind'], string> = {
   fall: 'Fall detected',
   ground: 'Person on the ground',
   entry: 'No-entry zone entered',
+  stay: 'Stayed too long',
   offline: 'Camera offline',
   test: 'Test alert',
 };

@@ -8,6 +8,7 @@ export interface Draft {
   type: ZoneType;
   alertFrom: number;
   alertTo: number;
+  maxStaySeconds: number;
   points: Point[];
   /** Every finished step, oldest first, for Undo. */
   history: Point[][];
@@ -19,16 +20,18 @@ export const newDraft = (zones: Zone[]): Draft => ({
   type: 'monitor',
   alertFrom: 0,
   alertTo: 0,
+  maxStaySeconds: 600,
   points: [],
   history: [[]],
 });
 
-export const draftOf = ({ id, name, type, alertFrom, alertTo, points }: Zone): Draft => ({
+export const draftOf = ({ id, name, type, alertFrom, alertTo, maxStaySeconds, points }: Zone): Draft => ({
   id,
   name,
   type,
   alertFrom,
   alertTo,
+  maxStaySeconds,
   points,
   history: [points],
 });
@@ -66,9 +69,9 @@ export const canFinish = (draft: Draft, zones: Zone[]) =>
 
 /** The list of zones with the drawn one in it. */
 export function finish(draft: Draft, zones: Zone[]): Zone[] {
-  const { id, type, alertFrom, alertTo, points } = draft;
+  const { id, type, alertFrom, alertTo, maxStaySeconds, points } = draft;
   const name = draft.name.trim();
-  const changed = { name, type, alertFrom, alertTo, points };
+  const changed = { name, type, alertFrom, alertTo, maxStaySeconds, points };
   if (id === 0) return [...zones, { id, ...changed, enabled: true }];
   return zones.map((zone) => (zone.id === id ? { ...zone, ...changed } : zone));
 }

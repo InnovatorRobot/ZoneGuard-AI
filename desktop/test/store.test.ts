@@ -62,6 +62,7 @@ const zone = (type: Zone['type'], enabled: boolean): Zone => ({
   points: [],
   alertFrom: 0,
   alertTo: 0,
+  maxStaySeconds: 600,
 });
 
 test('a fall stays in the title bar until it is acknowledged', () => {
@@ -183,10 +184,15 @@ test('without the action model it runs but never claims to monitor', () => {
 test('entering a no-entry zone works without the action model, and the app says so', () => {
   ready([{ path: 'action.onnx', reason: '' }], true);
   phase('running', { zones: [zone('noEntry', true)] });
-  expect(modeOf(store.state)).toBe('entryOnly');
+  expect(modeOf(store.state)).toBe('zonesOnly');
   send({ type: 'alert', kind: 'entry', person: 2, zoneId: 1, zone: 'Pool' });
   expect(modeOf(store.state)).toBe('alarm');
   expect(store.state.alerts[0]).toMatchObject({ title: 'No-entry zone entered', detail: 'Pool, Person 2', status: 'open' });
+  store.acknowledge();
+  phase('running', { zones: [zone('timeLimit', true)] });
+  expect(modeOf(store.state)).toBe('zonesOnly');
+  send({ type: 'alert', kind: 'stay', person: 2, zoneId: 1, zone: 'Bath' });
+  expect(store.state.alerts[0]).toMatchObject({ title: 'Stayed too long', detail: 'Bath, Person 2', status: 'open' });
   store.acknowledge();
   phase('running', { zones: [zone('noEntry', false)] });
   expect(modeOf(store.state)).toBe('lost');

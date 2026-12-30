@@ -190,7 +190,7 @@ function run(): void {
   const LABELS: Record<Mode, string> = {
     alarm: 'Alert, not acknowledged',
     lost: 'Not monitoring',
-    entryOnly: 'Watching entry only',
+    zonesOnly: 'Watching zones only',
     slow: 'Monitoring, slow video',
     zonesOff: 'All zones off',
     monitoring: 'Monitoring',
@@ -200,7 +200,7 @@ function run(): void {
   const ICONS: Record<Mode, string> = {
     alarm: 'tray-alarm',
     lost: 'tray-lost',
-    entryOnly: 'tray-lost',
+    zonesOnly: 'tray-lost',
     slow: 'tray-lost',
     zonesOff: 'tray-lost',
     monitoring: 'tray-monitoring',
