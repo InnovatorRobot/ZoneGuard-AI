@@ -8,14 +8,14 @@ export const isUrgent = (kind: AlertKind) => kind !== 'offline' && kind !== 'tes
  * tray icon and the mini window, so they can never disagree.
  *
  * alarm: somebody should look. lost: monitoring was started, but does not work.
- * zonesOnly: falls are not recognised, but no-entry zones and time limits work.
+ * zonesOnly: falls are not recognised, but zones with a rule of their own work.
  */
 export type Mode = 'alarm' | 'lost' | 'zonesOnly' | 'slow' | 'zonesOff' | 'monitoring' | 'connecting' | 'stopped';
 
 const watchesZonesOnly = ({ canStart, modelProblems, zones }: AppState) =>
   canStart &&
   modelProblems.length > 0 &&
-  zones.some((zone) => zone.enabled && (zone.type === 'noEntry' || zone.type === 'timeLimit'));
+  zones.some(({ enabled, type }) => enabled && ['noEntry', 'timeLimit', 'absence'].includes(type));
 
 export function notMonitoringReason(state: AppState): string {
   if (state.engine === 'failed') return 'The detection program cannot be started.';

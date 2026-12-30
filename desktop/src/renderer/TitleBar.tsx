@@ -72,7 +72,8 @@ function summary(state: AppState): string {
   };
   const closed = count('noEntry', 'no-entry zone', 'no-entry zones');
   const limited = count('timeLimit', 'time limit', 'time limits');
-  return `${name}, full picture${except}${closed}${limited}`;
+  const absence = count('absence', 'absence check', 'absence checks');
+  return `${name}, full picture${except}${closed}${limited}${absence}`;
 }
 
 function Status({ state, mini }: { state: AppState; mini: boolean }) {

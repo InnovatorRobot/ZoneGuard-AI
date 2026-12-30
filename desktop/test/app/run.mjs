@@ -488,6 +488,33 @@ try {
     });
     await mode('alarm');
     await text('Stayed too long');
+    await button('Acknowledge').click();
+
+    // And the other way round: nobody in the upper corner.
+    await page.getByRole('radio', { name: 'Nobody seen' }).click();
+    const hours = page.getByLabel('Alert after how many hours');
+    await hours.fill('1.5');
+    await hours.press('Enter');
+    const times = page.getByRole('switch', { name: 'Only at certain times' });
+    await times.click(); // they were still on
+    await text('Nobody seen, 1.5 h');
+    await times.click();
+    await text('Nobody seen, 1.5 h, 08:00–22:00');
+    await shot('absence');
+    await times.click();
+    await page.evaluate(async () => {
+      const { zones } = await window.zoneguard.getState();
+      window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, maxAbsenceSeconds: 3 })));
+    });
+    await page.waitForTimeout(4500);
+    await mode('zonesOnly'); // the person is there
+    await page.evaluate(async () => {
+      const { zones } = await window.zoneguard.getState();
+      const points = [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]];
+      window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, points })));
+    });
+    await mode('alarm');
+    await text('Nobody seen');
     await app.evaluate(({ app: electron }) => electron.exit());
   });
 

@@ -18,7 +18,8 @@ enum class ZoneType
     Rest,     // bed or sofa: lying down is normal, falls still raise alerts
     Ignore,   // nothing raises alerts here
     NoEntry,  // like Monitor, and entering raises an alert too
-    TimeLimit  // like Monitor, and staying too long raises an alert too
+    TimeLimit,  // like Monitor, and staying too long raises an alert too
+    Absence     // like Monitor, and nobody there for too long raises an alert too
 };
 
 /**
@@ -36,12 +37,17 @@ struct Zone
     ZoneType type{ZoneType::Monitor};
     // Unique among the zones of a source, from 1; 0 stands for the full frame.
     std::int32_t id{0};
-    // When entering a NoEntry zone raises an alert, in minutes after midnight. The
+    // When a NoEntry or Absence zone does its own work, in minutes after midnight. The
     // time may span midnight; two equal values mean always.
     std::int32_t alertFrom{0};
     std::int32_t alertTo{0};
     // For a TimeLimit zone: staying longer raises an alert.
     std::int32_t maxStaySeconds{600};
+    // For an Absence zone: nobody seen for longer raises an alert.
+    std::int32_t maxAbsenceSeconds{4 * 60 * 60};
+
+    /** Whether the times of the zone include this minute of the day. */
+    bool isActiveAt(std::int32_t minuteOfDay) const;
 
     /** Whether entering raises an alert at this minute of the day. */
     bool forbidsEntryAt(std::int32_t minuteOfDay) const;

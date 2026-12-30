@@ -97,7 +97,7 @@ export function StartScreen({ state }: { state: AppState }) {
               {state.canStart ? 'Falls are not recognised yet' : 'Fall detection needs its models'}
             </strong>
             <p>
-              {state.canStart && 'Only no-entry zones and time limits raise alerts. '}
+              {state.canStart && 'Only zones with a rule of their own raise alerts. '}
               Put the right files in the models folder. Then open ZoneGuard again.
             </p>
             <ul>

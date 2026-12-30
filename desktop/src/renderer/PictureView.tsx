@@ -3,12 +3,13 @@ import { nearestLine, zoneProblem } from '../shared/geometry';
 import type { Point, Zone, ZoneType } from '../shared/types';
 import type { Draft } from './draft';
 import { type Picture, useSize } from './hooks';
-import { Bed, CircleSlash2, Eye, EyeOff, Timer } from './icons';
+import { Bed, CircleSlash2, Eye, EyeOff, Timer, UserSearch } from './icons';
 
 const ZONE_ICONS = {
   monitor: Eye,
   noEntry: CircleSlash2,
   timeLimit: Timer,
+  absence: UserSearch,
   rest: Bed,
   ignore: EyeOff,
 } satisfies Record<ZoneType, unknown>;
@@ -16,6 +17,7 @@ const DASHES: Record<ZoneType, string | undefined> = {
   monitor: undefined,
   noEntry: '16 7',
   timeLimit: '18 7 2 7',
+  absence: '3 8',
   rest: '8 8',
   ignore: '.1 7',
 };

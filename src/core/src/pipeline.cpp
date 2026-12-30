@@ -27,6 +27,13 @@ namespace
 {
 constexpr float kPoseDrawThreshold{0.05F};
 
+std::int64_t wallClockMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
 // Minutes after midnight on the clock of this computer.
 std::int32_t localMinuteOfDay()
 {
@@ -525,7 +532,8 @@ void Pipeline::run()
             entry_filter_ = EntryFilter{};
             if (outageMs < 0)
             {
-                stay_filter_ = StayFilter{};
+                stay_filter_    = StayFilter{};
+                absence_filter_ = AbsenceFilter{};
             }
             else
             {
@@ -757,6 +765,57 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             stay_clock_ms_ += elapsedMs;
             stay_filter_.update(stays, stay_clock_ms_);
 
+            // Nobody seen for too long. When a model fails nothing could be seen.
+            if (failedStage.empty())
+            {
+                std::vector<AbsenceFilter::Watch> watches{};
+                for (Zone const& zone : monitor.zones())
+                {
+                    if (!zone.enabled || zone.type != ZoneType::Absence)
+                    {
+                        continue;
+                    }
+                    // Half a person in the zone is enough: the feet or the middle.
+                    bool isSomebodyThere{false};
+                    for (std::size_t i{0}; i < visible.size(); ++i)
+                    {
+                        cv::Vec4f const box{visible[i]->box()};
+                        for (cv::Point2f const& point :
+                             {feet[i],
+                              cv::Point2f{(box[0] + box[2]) * 0.5F, (box[1] + box[3]) * 0.5F}})
+                        {
+                            isSomebodyThere =
+                                isSomebodyThere ||
+                                zone.containsNormalized({point.x / static_cast<float>(bgr.cols),
+                                                         point.y / static_cast<float>(bgr.rows)});
+                        }
+                    }
+                    watches.push_back({zone.id,
+                                       zone.maxAbsenceSeconds * 1000.0,
+                                       zone.isActiveAt(minuteOfDay),
+                                       isSomebodyThere});
+                }
+                absence_filter_.update(watches, elapsedMs);
+                for (Zone const& zone : monitor.zones())
+                {
+                    if (absence_filter_.isOver(zone.id))
+                    {
+                        alarmZoneIds.push_back(zone.id);
+                    }
+                    if (absence_filter_.hasJustReached(zone.id))
+                    {
+                        Alert alert{};
+                        alert.type        = AlertType::Absence;
+                        alert.zoneId      = zone.id;
+                        alert.zoneName    = zone.name;
+                        alert.action      = "Nobody";
+                        alert.confidence  = 1.0F;
+                        alert.timestampMs = wallClockMs();
+                        notifier_.notify(alert);
+                    }
+                }
+            }
+
             for (std::size_t i{0}; i < visible.size(); ++i)
             {
                 Track const& track{*visible[i]};
@@ -865,9 +924,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
 
                 Alert alert{};
                 alert.trackId     = track.id();
-                alert.timestampMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                        std::chrono::system_clock::now().time_since_epoch())
-                                        .count();
+                alert.timestampMs = wallClockMs();
                 auto const notify = [&](ZoneMonitor::Area const& area) {
                     alert.zoneId   = area.zoneId;
                     alert.zoneName = area.name;

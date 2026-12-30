@@ -13,6 +13,7 @@ const TITLES: Record<Alert['kind'], string> = {
   ground: 'Person on the ground',
   entry: 'No-entry zone entered',
   stay: 'Stayed too long',
+  absence: 'Nobody seen',
   offline: 'Camera offline',
   test: 'Test alert',
 };
@@ -144,6 +145,8 @@ export class Store {
       case 'alert':
         if (message.kind === 'offline') {
           this.addAlert('offline', describeSource(this.state.source));
+        } else if (message.kind === 'absence') {
+          this.addAlert('absence', message.zone, { zoneId: message.zoneId });
         } else {
           const place = message.zoneId === 0 ? 'Full picture' : message.zone;
           this.addAlert(message.kind, `${place}, Person ${message.person}`, {

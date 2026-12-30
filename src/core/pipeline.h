@@ -15,6 +15,7 @@
 
 #include "core/action_recognizer.h"
 #include "core/detector.h"
+#include "core/absence_filter.h"
 #include "core/entry_filter.h"
 #include "core/fall_filter.h"
 #include "core/notification.h"
@@ -210,6 +211,7 @@ class Pipeline
     ZoneMonitor zone_monitor_;
     FallSettings fall_settings_{};  // guarded by zones_mutex_
 
+    AbsenceFilter absence_filter_{};  // worker thread only
     StayFilter stay_filter_{};    // worker thread only
     double stay_clock_ms_{0.0};   // worker thread only: the time of the pictures
     EntryFilter entry_filter_{};  // worker thread only

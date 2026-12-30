@@ -17,7 +17,8 @@ enum class AlertType
     Fall,
     PersonOnGround,  // lying for a long time outside a rest zone, no fall seen
     Entry,           // somebody is in a no-entry zone
-    LongStay         // somebody is in a zone for longer than allowed
+    LongStay,        // somebody is in a zone for longer than allowed
+    Absence          // nobody was seen in a zone for too long; about no track
 };
 
 /** Short English description, e.g. "Fall detected". */

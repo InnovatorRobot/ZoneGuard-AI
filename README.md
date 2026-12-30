@@ -19,6 +19,8 @@ accuracy. The alarm sound was added to the recording afterwards.
 - **Falls**: finds people, follows them and confirms a fall over several pictures.
 - **No entry**: an alert when somebody steps into an area, always or only at certain times.
 - **Time limit**: an alert when somebody stays in an area for too long.
+- **Nobody seen**: an alert when nobody was in a room for hours, for example for a
+  relative who lives alone.
 - **Zones**: monitor an area, allow lying down on a bed or sofa, or ignore a spot.
 - **Alerts**: a red bar, an alarm sound and a desktop notification, until you
   acknowledge them.
@@ -49,7 +51,7 @@ python3 tools/get_models.py
 
 **The model that recognises falls is not available yet**
 ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). Until then ZoneGuard finds and
-follows people, but only no-entry zones and time limits raise alerts. More in [docs/models.md](docs/models.md).
+follows people, but only zones with a rule of their own raise alerts. More in [docs/models.md](docs/models.md).
 
 ## Two apps
 
@@ -113,6 +115,12 @@ Select a zone in the list to rename it and to choose its type:
   takes over the place unseen can get the time of the person before. The time starts again
   after two seconds outside the zone, and when ZoneGuard is started again. Works without
   the model that recognises falls.
+- **Nobody seen** (a whole room): an alert when nobody was in the zone for the chosen hours,
+  once per absence. In the new app you can limit it to certain times, for example 08:00 to
+  22:00; the time then starts from zero every day. It pauses while the camera is lost or a
+  model fails, and starts again when ZoneGuard is started again. In the dark nobody is
+  seen either, and a coat on a chair can be mistaken for a person. Works without the model
+  that recognises falls.
 - **Rest area** (bed, sofa): lying down is normal; falls still raise alerts.
 - **Ignore**: nothing raises alerts, even where it overlaps another zone.
 

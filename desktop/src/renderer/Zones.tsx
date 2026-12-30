@@ -4,13 +4,14 @@ import type { AppState, Zone, ZoneType } from '../shared/types';
 import { api } from './api';
 import { type Draft, draftOf, nameProblem, newDraft } from './draft';
 import type { Toast } from './hooks';
-import { Bed, CircleSlash2, Eye, EyeOff, Minus, Move, Pencil, Pentagon, Plus, Timer, Trash2, TriangleAlert } from './icons';
+import { Bed, CircleSlash2, Eye, EyeOff, Minus, Move, Pencil, Pentagon, Plus, Timer, Trash2, TriangleAlert, UserSearch } from './icons';
 import { Button, type Choice, Choices, Empty, Field, Switch } from './ui';
 
 const TYPES: Choice<ZoneType>[] = [
   { value: 'monitor', label: 'Monitor', icon: Eye },
   { value: 'noEntry', label: 'No entry', icon: CircleSlash2 },
   { value: 'timeLimit', label: 'Time limit', icon: Timer },
+  { value: 'absence', label: 'Nobody seen', icon: UserSearch },
   { value: 'rest', label: 'Rest area', icon: Bed },
   { value: 'ignore', label: 'Ignore', icon: EyeOff },
 ];
@@ -18,41 +19,55 @@ const HINTS: Record<ZoneType, string> = {
   monitor: 'Falls and long lying raise alerts.',
   noEntry: 'Entering raises an alert, and so do falls.',
   timeLimit: 'Staying too long raises an alert, and so do falls.',
+  absence: 'Nobody here for too long raises an alert, and so do falls. Best drawn around the whole room.',
   rest: 'Lying down is normal here. Falls still raise alerts.',
   ignore: 'Nothing raises alerts here, not even falls.',
 };
 
 const NIGHT = { alertFrom: 22 * 60, alertTo: 6 * 60 };
+const DAY = { alertFrom: 8 * 60, alertTo: 22 * 60 };
 
 const typeOf = (zone: Zone) => TYPES.find((type) => type.value === zone.type)!;
 
-type Rules = Pick<Zone, 'type' | 'alertFrom' | 'alertTo' | 'maxStaySeconds'>;
+type Rules = Pick<Zone, 'type' | 'alertFrom' | 'alertTo' | 'maxStaySeconds' | 'maxAbsenceSeconds'>;
 
 const clock = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
-const MAX_MINUTES = 24 * 60;
+/** How long something may take: a zone in minutes, or in hours with decimals. */
+const UNITS = {
+  minutes: { seconds: 60, min: 1, max: 24 * 60, whole: true },
+  hours: { seconds: 60 * 60, min: 0.1, max: 7 * 24, whole: false },
+};
+type Unit = keyof typeof UNITS;
+
+const inUnit = (seconds: number, unit: Unit) => {
+  const { seconds: size, min, whole } = UNITS[unit];
+  const value = seconds / size;
+  return String(Math.max(min, whole ? Math.round(value) : Math.round(value * 100) / 100));
+};
 
 /** Saved when it is finished: while typing 30, a limit of 3 could raise an alert. */
-function LongestStay(props: { seconds: number; onChange: (seconds: number) => void }) {
-  const { seconds, onChange } = props;
-  const shown = String(Math.max(1, Math.round(seconds / 60)));
+function Duration(props: { label: string; unit: Unit; seconds: number; onChange: (seconds: number) => void }) {
+  const { min, max, whole, seconds: size } = UNITS[props.unit];
+  const shown = inUnit(props.seconds, props.unit);
   const [text, setText] = useState(shown);
   useEffect(() => setText(shown), [shown]);
-  const minutes = Number(text);
-  const usable = Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_MINUTES;
+  const value = Number(text);
+  const usable = value >= min && value <= max && (!whole || Number.isInteger(value));
   const save = () => {
     if (!usable) setText(shown);
-    else if (text !== shown) onChange(minutes * 60);
+    else if (text !== shown) props.onChange(Math.round(value * size));
   };
   return (
     <Field
-      label="Longest stay in minutes"
+      label={props.label}
       type="number"
-      min={1}
-      max={MAX_MINUTES}
+      min={min}
+      max={max}
+      step={whole ? 1 : 'any'}
       value={text}
-      error={usable ? '' : `A whole number from 1 to ${MAX_MINUTES}`}
+      error={usable ? '' : `A ${whole ? 'whole ' : ''}number from ${min} to ${max}`}
       onChange={setText}
       onBlur={save}
       onKeyDown={(event) => {
@@ -62,6 +77,17 @@ function LongestStay(props: { seconds: number; onChange: (seconds: number) => vo
       }}
     />
   );
+}
+
+/** The rule of a zone in a few characters, for the list. */
+function shortRule(zone: Zone): string {
+  const { type, alertFrom, alertTo } = zone;
+  const parts: string[] = [];
+  if (type === 'timeLimit') parts.push(`${inUnit(zone.maxStaySeconds, 'minutes')} min`);
+  if (type === 'absence') parts.push(`${inUnit(zone.maxAbsenceSeconds, 'hours')} h`);
+  if ((type === 'noEntry' || type === 'absence') && alertFrom !== alertTo)
+    parts.push(`${clock(alertFrom)}–${clock(alertTo)}`);
+  return parts.map((part) => `, ${part}`).join('');
 }
 
 /** What the zone does, and when. */
@@ -94,19 +120,29 @@ function RuleChoice({ value, onChange }: { value: Rules; onChange: (part: Partia
       />
       <p className="hint">{HINTS[type]}</p>
       {type === 'timeLimit' && (
-        <LongestStay
+        <Duration
+          label="Longest stay in minutes"
+          unit="minutes"
           seconds={value.maxStaySeconds}
           onChange={(maxStaySeconds) => onChange({ maxStaySeconds })}
         />
       )}
-      {type === 'noEntry' && (
+      {type === 'absence' && (
+        <Duration
+          label="Alert after how many hours"
+          unit="hours"
+          seconds={value.maxAbsenceSeconds}
+          onChange={(maxAbsenceSeconds) => onChange({ maxAbsenceSeconds })}
+        />
+      )}
+      {(type === 'noEntry' || type === 'absence') && (
         <>
           <div className="zone-times">
             <span>Only at certain times</span>
             <Switch
               label="Only at certain times"
               on={limited}
-              onChange={(on) => onChange(on ? NIGHT : { alertFrom: 0, alertTo: 0 })}
+              onChange={(on) => onChange(!on ? { alertFrom: 0, alertTo: 0 } : type === 'absence' ? DAY : NIGHT)}
             />
           </div>
           {limited && (
@@ -115,7 +151,10 @@ function RuleChoice({ value, onChange }: { value: Rules; onChange: (part: Partia
                 {time('alertFrom', 'From', alertTo)}
                 {time('alertTo', 'Until', alertFrom)}
               </div>
-              <p className="hint">Falls raise alerts at any time.</p>
+              <p className="hint">
+                {type === 'absence' && 'The time starts from zero every day. '}
+                Falls raise alerts at any time.
+              </p>
             </>
           )}
         </>
@@ -202,10 +241,7 @@ export function Zones(props: {
               <strong>{zone.name}</strong>
               <span>
                 {label}
-                {zone.type === 'noEntry' && zone.alertFrom !== zone.alertTo
-                  ? `, ${clock(zone.alertFrom)}–${clock(zone.alertTo)}`
-                  : ''}
-                {zone.type === 'timeLimit' && `, ${Math.max(1, Math.round(zone.maxStaySeconds / 60))} min`}
+                {shortRule(zone)}
                 {zone.enabled ? '' : ', off'}
               </span>
             </span>

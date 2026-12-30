@@ -405,4 +405,34 @@ TEST_F(PipelineTest, StayingTooLongAlertsOnceAndSurvivesAnOutage)
     EXPECT_TRUE(feed(true, 200).empty());
     std::filesystem::remove_all(folder);
 }
+
+TEST_F(PipelineTest, NobodySeenForTooLongAlertsOnce)
+{
+    Zone room{square("Room", 0.0F, 1.0F, ZoneType::Absence)};
+    room.id                = 5;
+    room.maxAbsenceSeconds = 10;
+    pipeline_.setZones({room});
+    start("lying");
+    EXPECT_TRUE(feed(false, 200).empty());  // 8 seconds
+    feed(true, 25);                         // somebody walks through
+    EXPECT_TRUE(feed(false, 200).empty());
+    pipeline_.resetAfterOutage(60000);  // nothing could be seen, so this does not count
+    EXPECT_TRUE(feed(false, 25).empty());
+    EXPECT_EQ(feed(false, 200), (Counts{{"Room", 1}}));
+    EXPECT_EQ(last_type_, AlertType::Absence);
+    EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
+    feed(true, 25);
+    EXPECT_TRUE(alarm_zone_ids_.empty());
+}
+
+TEST_F(PipelineTest, AFailingModelDoesNotMeanThatNobodyIsThere)
+{
+    Zone room{square("Room", 0.0F, 1.0F, ZoneType::Absence)};
+    room.id                = 5;
+    room.maxAbsenceSeconds = 10;
+    pipeline_.setZones({room});
+    start("failing_detector");  // fails on bright frames only
+    EXPECT_TRUE(feed(true, 400).empty());
+    EXPECT_EQ(feed(false, 300), (Counts{{"Room", 1}}));
+}
 }  // namespace

@@ -43,7 +43,8 @@ AppSettings example()
              7,
              22 * 60,
              6 * 60 + 30,
-             900}};
+             900,
+             7200}};
     return settings;
 }
 
@@ -70,6 +71,7 @@ TEST_F(SettingsStoreTest, SettingsSurviveARoundTrip)
     EXPECT_EQ(zone.alertFrom, 22 * 60);
     EXPECT_EQ(zone.alertTo, 6 * 60 + 30);
     EXPECT_EQ(zone.maxStaySeconds, 900);
+    EXPECT_EQ(zone.maxAbsenceSeconds, 7200);
     EXPECT_FALSE(zone.enabled);
     EXPECT_EQ(zone.polygon, example().zones.at("rtsp://cam/live").front().polygon);
 }
