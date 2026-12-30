@@ -23,7 +23,8 @@ It is not legal advice.
 2. **Earlier person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. The app no
    longer uses it. Its weights were in this repository until December 2026 and are still
    in its history; the training and export scripts in `tools/export` still need Ultralytics.
-3. **Original project: no licence.** `Human-Falling-Detect-Tracks` does not state one. Without a
+3. **Original project: no licence.** The app no longer needs its fall model, but still has
+   code from it. `Human-Falling-Detect-Tracks` does not state one. Without a
    licence, nobody but its author may copy or change it. This concerns the parts
    ported from it and its trained action model.
 4. **Training videos: Le2i.** The action model learned from this dataset. Its terms
@@ -38,8 +39,8 @@ It is not legal advice.
 ### Ways to solve them
 
 - **Ask** the author of the original project for a licence.
-- **Replace** the pose model with one trained on data that allows every use, recognise
-  falls without the original action model, and write the remaining ported code anew.
+- **Replace** the pose model with one trained on data that allows every use, and
+  write the remaining ported code anew.
 
 ## Models and training data
 
@@ -50,6 +51,7 @@ It is not legal advice.
 | Action (`action.onnx`) | [ST-GCN](https://github.com/yysijie/st-gcn), trained by the original project on Le2i | Code BSD-2-Clause, weights: none stated |
 | [COCO](https://cocodataset.org) pictures and labels | Used for training, not included | Labels CC BY 4.0; each picture has its own terms on Flickr. From secondary sources |
 | Le2i fall detection dataset | Used for training, not included | Not confirmed |
+| [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos), videos of falls | Limits of the fall rules were chosen with it; not included | MIT, copyright (c) 2024 Ekram Alam |
 | Models in `tests/data` | Made by `tests/make_test_models.py`, nothing learned | Apache-2.0, part of this project |
 
 ## Code that was ported to C++

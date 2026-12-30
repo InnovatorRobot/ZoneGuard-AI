@@ -4,10 +4,10 @@
 |---|---|---|---|
 | `detector.onnx` | YOLOX-tiny | People | `python3 tools/get_models.py` |
 | `pose.onnx` | RTMPose-s | 13 joints of each person | `python3 tools/get_models.py` |
-| `action.onnx` | ST-GCN | Falls, from 1.2 seconds of poses | Not available ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)) |
+| `action.onnx` (optional) | ST-GCN | Falls, from 1.2 seconds of poses | Not available ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)) |
 
-Without `action.onnx`, ZoneGuard finds and follows people but **does not recognise
-falls**. Only no-entry zones, time limits and absence zones raise alerts. Both apps say so the whole time.
+Without `action.onnx`, rules recognise falls, see [falls.md](falls.md). With it, the model
+decides instead.
 
 Read [THIRD_PARTY.md](../THIRD_PARTY.md) before you use the models for anything but tests.
 
@@ -46,5 +46,5 @@ turned copy included, and 19 ms for the joints of two people on average.
 
 ## Not known yet
 
-How well this works in real rooms, with a camera near the ceiling, in the dark or with
-real falls. These are photos, and no real camera or video was tested.
+These are photos. Videos of falls in real homes are in [falls.md](falls.md); a camera near
+the ceiling and the dark were not tested.

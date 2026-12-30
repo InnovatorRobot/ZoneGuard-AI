@@ -8,22 +8,14 @@ export const isUrgent = (kind: AlertKind) => kind !== 'offline' && kind !== 'tes
  * tray icon and the mini window, so they can never disagree.
  *
  * alarm: somebody should look. lost: monitoring was started, but does not work.
- * zonesOnly: falls are not recognised, but zones with a rule of their own work.
  */
-export type Mode = 'alarm' | 'lost' | 'zonesOnly' | 'slow' | 'zonesOff' | 'monitoring' | 'connecting' | 'stopped';
-
-const watchesZonesOnly = ({ canStart, modelProblems, zones }: AppState) =>
-  canStart &&
-  modelProblems.length > 0 &&
-  zones.some(({ enabled, type }) => enabled && ['noEntry', 'timeLimit', 'absence'].includes(type));
+export type Mode = 'alarm' | 'lost' | 'slow' | 'zonesOff' | 'monitoring' | 'connecting' | 'stopped';
 
 export function notMonitoringReason(state: AppState): string {
   if (state.engine === 'failed') return 'The detection program cannot be started.';
   if (state.engine === 'restarting') return 'The detection stopped. Starting it again…';
-  if (state.engine === 'ready' && state.modelProblems.length > 0 && !watchesZonesOnly(state))
-    return state.canStart
-      ? 'Falls are not recognised yet: the action model is missing or does not fit.'
-      : 'The detection models are missing or do not fit.';
+  if (state.engine === 'ready' && state.modelProblems.length > 0)
+    return 'The detection models are missing or do not fit.';
   if (state.phase !== 'running') return '';
   if (state.cameraLost) return 'Camera connection lost. Reconnecting…';
   if (state.stalled) return 'No pictures are arriving.';
@@ -43,8 +35,7 @@ export function modeOf(state: AppState): Mode {
   if (notMonitoringReason(state)) return 'lost';
   if (state.phase !== 'running') return state.phase;
   if (coverageOf(state.zones) === 'nothing') return 'zonesOff';
-  if (state.slowFps > 0) return 'slow';
-  return watchesZonesOnly(state) ? 'zonesOnly' : 'monitoring';
+  return state.slowFps > 0 ? 'slow' : 'monitoring';
 }
 
 export function describeSource(source: string): string {

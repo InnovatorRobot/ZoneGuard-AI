@@ -256,9 +256,12 @@ bool Pipeline::loadModels(std::string const& modelsDir)
     };
     detector_loaded_ = load(detector_, "detector.onnx");
     pose_loaded_     = load(pose_estimator_, "pose.onnx");
-    action_loaded_   = load(action_recognizer_, "action.onnx");
+    std::error_code ignored{};
+    action_loaded_ = std::filesystem::exists(std::filesystem::path{modelsDir} / "action.onnx",
+                                             ignored) &&
+                     load(action_recognizer_, "action.onnx");
     tracker_         = makeTracker();
-    return detector_loaded_ && pose_loaded_;
+    return model_problems_.empty();
 }
 
 void Pipeline::start()
@@ -529,6 +532,7 @@ void Pipeline::run()
         {
             tracker_     = makeTracker();
             fall_filter_ = FallFilter{};
+            fall_rules_  = FallRules{};
             entry_filter_ = EntryFilter{};
             if (outageMs < 0)
             {
@@ -538,7 +542,7 @@ void Pipeline::run()
             else
             {
                 stay_filter_.forgetTracks();
-                stay_clock_ms_ += static_cast<double>(outageMs);
+                clock_ms_ += static_cast<double>(outageMs);
             }
             notifier_.reset();
             has_last_frame_ = false;
@@ -711,7 +715,27 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             // Recognize the action of everyone whose pose window is full, all at
             // the same time: one after the other, five people take much longer.
             std::vector<ActionRecognizer::Result> actions(visible.size());
-            if (action_loaded_)
+            clock_ms_ += elapsedMs;
+            if (!action_loaded_)
+            {
+                std::vector<FallRules::Person> followed{};
+                for (Track const* const track : visible)
+                {
+                    followed.push_back({track->id(), track->box(), track->latestPose()});
+                }
+                std::vector<ActionKind> const kinds{
+                    fall_rules_.update(followed, clock_ms_, bgr.rows)};
+                for (std::size_t i{0}; i < visible.size(); ++i)
+                {
+                    actions[i].kind       = kinds[i];
+                    actions[i].name       = kinds[i] == ActionKind::Fall    ? "Falling"
+                                            : kinds[i] == ActionKind::Lying ? "Lying"
+                                                                            : "";
+                    actions[i].confidence = 1.0F;
+                    actions[i].valid      = true;
+                }
+            }
+            else
             {
                 auto const tActStart{std::chrono::steady_clock::now()};
                 std::atomic<std::size_t> next{0U};
@@ -762,8 +786,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     stays.back().zones.push_back({area.zoneId, area.maxStayMs});
                 }
             }
-            stay_clock_ms_ += elapsedMs;
-            stay_filter_.update(stays, stay_clock_ms_);
+            stay_filter_.update(stays, clock_ms_);
 
             // Nobody seen for too long. When a model fails nothing could be seen.
             if (failedStage.empty())
@@ -809,7 +832,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                         alert.zoneId      = zone.id;
                         alert.zoneName    = zone.name;
                         alert.action      = "Nobody";
-                        alert.confidence  = 1.0F;
                         alert.timestampMs = wallClockMs();
                         notifier_.notify(alert);
                     }
@@ -832,14 +854,16 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 std::string actionLabel{action_loaded_ ? "pending.." : ""};
                 cv::Scalar actionColor{kGreen};
                 FallFilter::Status fall{};
-                if (action.failed || action.valid)
+                if (action_loaded_ && (action.failed || action.valid))
                 {
                     recordStage("action", action.failed);
                 }
                 if (action.valid)
                 {
-                    actionLabel = cv::format(
-                        "%s: %.2f%%", action.name.c_str(), action.confidence * 100.0F);
+                    actionLabel = action_loaded_ ? cv::format("%s: %.2f%%",
+                                                              action.name.c_str(),
+                                                              action.confidence * 100.0F)
+                                                 : action.name;
                     if (action.kind == ActionKind::Fall)
                     {
                         actionColor = kRed;
@@ -936,12 +960,12 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                     alert.type       = (fall.state == FallState::Fallen) ? AlertType::Fall
                                                                          : AlertType::PersonOnGround;
                     alert.action     = fall.action;
-                    alert.confidence = fall.confidence;
+                    alert.confidence = action_loaded_ ? fall.confidence : 0.0F;
                     std::for_each(areas.begin(), areas.end(), notify);
                 }
                 alert.type       = AlertType::Entry;
                 alert.action     = "Entered";
-                alert.confidence = 1.0F;
+                alert.confidence = 0.0F;
                 for (ZoneMonitor::Area const& area : forbidden)
                 {
                     if (std::find(entered.begin(), entered.end(), area.zoneId) != entered.end())

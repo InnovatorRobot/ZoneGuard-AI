@@ -112,13 +112,6 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
       return pill('busy', LoaderCircle, 'Connecting…', '');
     case 'zonesOff':
       return pill('warning', EyeOff, 'All zones off', 'No alerts will be raised');
-    case 'zonesOnly':
-      return pill(
-        'warning',
-        TriangleAlert,
-        'Watching zones only',
-        'Falls are not recognised: the action model is missing or does not fit',
-      );
     case 'slow':
       return pill(
         'warning',

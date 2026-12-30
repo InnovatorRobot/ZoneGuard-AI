@@ -145,7 +145,7 @@ TEST_F(EngineTest, ReportsMissingModelsAndRefusesToStart)
 {
     open("/nothing");
     ASSERT_TRUE(becomes("state", "phase", "stopped"));
-    EXPECT_EQ(last("ready").value("modelProblems").toArray().size(), 3);
+    EXPECT_EQ(last("ready").value("modelProblems").toArray().size(), 2);
     startSource("0");
     ASSERT_TRUE(QTest::qWaitFor([&] {
         return last("state").value("error").toString().contains("models are missing or do not fit");

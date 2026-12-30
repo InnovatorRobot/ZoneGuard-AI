@@ -46,7 +46,7 @@ enum class FallState
 };
 
 /**
- * Turns noisy per-frame action predictions into a stable state per person.
+ * Turns noisy per-frame answers of the action model or of `FallRules` into a stable state per person.
  *
  * A fall is confirmed once recent fall predictions cover enough time. "Lying
  * Down" supports a fall but cannot confirm one alone: at least half must be

@@ -130,17 +130,15 @@ try {
     await app.close();
   });
 
-  await step('without the fall model it starts, but says that falls are not recognised', async () => {
+  await step('without the fall model it monitors with rules, and a standing person raises no alert', async () => {
     const models = join(folder, 'no-action');
     cpSync(resolve(root, '../tests/data/clean'), models, { recursive: true });
     rmSync(join(models, 'action.onnx'));
     await open(models);
-    await text('Falls are not recognised yet');
-    await shot('no-action-start');
     await start(long);
-    await text('the action model is missing');
-    await mode('lost');
-    await page.waitForTimeout(1500);
+    await mode('monitoring');
+    await page.waitForTimeout(6000);
+    await mode('monitoring');
     await shot('no-action');
     await app.close();
   });
@@ -444,7 +442,7 @@ try {
     const at = (offset) => new Date(Date.now() + offset).toTimeString().slice(0, 5);
     await open(join(folder, 'no-action'));
     await start(pool);
-    await mode('lost');
+    await mode('monitoring');
     await page.getByRole('radio', { name: 'Zones' }).click();
     await page.locator('.person').waitFor(); // else there is no picture to draw on
     await button('Add zone').click();
@@ -457,9 +455,9 @@ try {
     await page.getByLabel('Until').fill(at(180 * minute));
     await shot('no-entry-form');
     await button('Finish').click();
-    await mode('zonesOnly');
+    await mode('monitoring');
     await page.waitForTimeout(2500);
-    await mode('zonesOnly');
+    await mode('monitoring');
     await page.getByRole('button', { name: /^Pool/ }).click();
     await page.getByLabel('Until').fill(at(60 * minute)); // from in 2 hours until in 1 hour: now
     await mode('alarm');
@@ -468,7 +466,7 @@ try {
     await shot('no-entry');
     await button('Acknowledge').click();
     await page.waitForTimeout(6500); // longer than the repeat time: the visit counts once
-    await mode('zonesOnly');
+    await mode('monitoring');
 
     // The same zone with a time limit instead.
     await page.getByRole('radio', { name: 'Time limit' }).click();
@@ -480,7 +478,7 @@ try {
     await text('Time limit, 15 min');
     await shot('time-limit');
     await page.waitForTimeout(1500);
-    await mode('zonesOnly');
+    await mode('monitoring');
     // A minute is the least one can choose; the test does not wait that long.
     await page.evaluate(async () => {
       const { zones } = await window.zoneguard.getState();
@@ -507,7 +505,7 @@ try {
       window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, maxAbsenceSeconds: 3 })));
     });
     await page.waitForTimeout(4500);
-    await mode('zonesOnly'); // the person is there
+    await mode('monitoring'); // the person is there
     await page.evaluate(async () => {
       const { zones } = await window.zoneguard.getState();
       const points = [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]];

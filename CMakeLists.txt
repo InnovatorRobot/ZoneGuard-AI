@@ -95,6 +95,8 @@ add_library(zoneguard_core STATIC
     src/core/session.h
     src/core/absence_filter.h
     src/core/src/absence_filter.cpp
+    src/core/fall_rules.h
+    src/core/src/fall_rules.cpp
     src/core/entry_filter.h
     src/core/stay_filter.h
     src/core/src/stay_filter.cpp

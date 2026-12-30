@@ -35,12 +35,12 @@ export function StartScreen({ state }: { state: AppState }) {
   const setText = (value: string) => setTexts((old) => ({ ...old, [kind]: value }));
 
   const cameraWrong = kind === 'camera' && !/^\d*$/.test(text.trim());
+  const noModels = state.modelProblems.length > 0;
   const ready =
-    state.engine === 'ready' && state.canStart && !!text.trim() && !cameraWrong;
+    state.engine === 'ready' && !noModels && !!text.trim() && !cameraWrong;
   const start = () => {
     if (ready) api.send('start', text);
   };
-  const noModels = state.modelProblems.length > 0;
 
   return (
     <form
@@ -93,11 +93,8 @@ export function StartScreen({ state }: { state: AppState }) {
         <div className="notice bad" role="alert">
           <TriangleAlert size={18} aria-hidden />
           <div>
-            <strong>
-              {state.canStart ? 'Falls are not recognised yet' : 'Fall detection needs its models'}
-            </strong>
+            <strong>Fall detection needs its models</strong>
             <p>
-              {state.canStart && 'Only zones with a rule of their own raise alerts. '}
               Put the right files in the models folder. Then open ZoneGuard again.
             </p>
             <ul>

@@ -337,7 +337,7 @@ TEST(PipelineModels, MissingModelsAreNamed)
 {
     Pipeline pipeline{};
     EXPECT_FALSE(pipeline.loadModels("/nonexistent"));
-    ASSERT_EQ(pipeline.modelProblems().size(), 3U);
+    ASSERT_EQ(pipeline.modelProblems().size(), 2U);  // the action model is optional
     EXPECT_EQ(pipeline.modelProblems().front().path, "/nonexistent/detector.onnx");
     EXPECT_EQ(pipeline.modelProblems().front().reason, "");
     EXPECT_TRUE(pipeline.loadModels(dataDir("clean")));
@@ -356,7 +356,7 @@ TEST_F(PipelineTest, PeopleAreFollowedWithoutTheActionModel)
         people = static_cast<int>(seen.size());
     });
     start(folder.string());
-    ASSERT_EQ(pipeline_.modelProblems().size(), 1U);
+    EXPECT_FALSE(pipeline_.usesActionModel());
     EXPECT_TRUE(feed(true, 60).empty());
     EXPECT_EQ(people, 1);
     std::filesystem::remove_all(folder);
