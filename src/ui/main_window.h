@@ -165,8 +165,6 @@ class MainWindow : public QMainWindow
     QSpinBox* cooldown_spin_{nullptr};
     QDoubleSpinBox* confirm_time_spin_{nullptr};
     QSpinBox* lying_time_spin_{nullptr};
-    QSpinBox* fall_confidence_spin_{nullptr};
-    QSpinBox* lying_confidence_spin_{nullptr};
 
     SettingsStore store_;
     AppSettings settings_{};

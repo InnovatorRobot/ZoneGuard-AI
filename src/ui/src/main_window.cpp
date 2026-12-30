@@ -181,9 +181,6 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
     // --- Processing pipeline (own worker thread) ---
     pipeline_ = std::make_unique<Pipeline>();
     models_ready_ = pipeline_->loadModels(resolveModelsDir().toStdString());
-    // Rules do not say how sure they are.
-    fall_confidence_spin_->setEnabled(pipeline_->usesActionModel());
-    lying_confidence_spin_->setEnabled(pipeline_->usesActionModel());
     if (models_ready_)
     {
         status_label_->setText(tr("Models loaded"));
@@ -321,14 +318,10 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
             QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this,
             &MainWindow::onFallSettingsChanged);
-    for (QSpinBox* const spin :
-         {lying_time_spin_, fall_confidence_spin_, lying_confidence_spin_})
-    {
-        connect(spin,
-                QOverload<int>::of(&QSpinBox::valueChanged),
-                this,
-                &MainWindow::onFallSettingsChanged);
-    }
+    connect(lying_time_spin_,
+            QOverload<int>::of(&QSpinBox::valueChanged),
+            this,
+            &MainWindow::onFallSettingsChanged);
     connect(video_.get(), &VideoWidget::editPointsChanged, this, [this] {
         finish_zone_button_->setEnabled(video_->editPoints().size() >= 3);
         undo_point_button_->setEnabled(video_->canUndo());
@@ -588,7 +581,6 @@ QWidget* MainWindow::buildSettingsPage()
         return spin;
     };
     QString const seconds{tr(" s")};
-    QString const percent{tr(" %")};
     Core::FallSettings const defaults{};
 
     add_section(tr("Alerts"), {});
@@ -627,22 +619,6 @@ QWidget* MainWindow::buildSettingsPage()
                                 3600,
                                 qRound(defaults.lyingAlertMs / 1000.0));
     lying_time_spin_->setObjectName(QStringLiteral("lyingTime"));
-
-    add_section(tr("Advanced"),
-                tr("Only for a trained fall model: predictions below these scores are ignored. "
-                   "Real falls can score under 10 %, so higher values may miss them."));
-    fall_confidence_spin_  = add_spin(new QSpinBox(page),
-                                     tr("Lowest score for a fall"),
-                                     percent,
-                                     1,
-                                     100,
-                                     qRound(defaults.minFallConfidence * 100.0F));
-    lying_confidence_spin_ = add_spin(new QSpinBox(page),
-                                      tr("Lowest score for lying down"),
-                                      percent,
-                                      1,
-                                      100,
-                                      qRound(defaults.minLyingConfidence * 100.0F));
 
     add_section(tr("Appearance"), {});
     theme_combo_ = new QComboBox(page);
@@ -1190,8 +1166,6 @@ void MainWindow::applySettings(AppSettings const& settings)
     desktop_check_->setChecked(settings.desktopEnabled);
     confirm_time_spin_->setValue(settings.fall.confirmMs / 1000.0);
     lying_time_spin_->setValue(qRound(settings.fall.lyingAlertMs / 1000.0));
-    fall_confidence_spin_->setValue(qRound(settings.fall.minFallConfidence * 100.0F));
-    lying_confidence_spin_->setValue(qRound(settings.fall.minLyingConfidence * 100.0F));
     theme_combo_->setCurrentIndex(settings.darkTheme ? 0 : 1);
     useZonesOf(settings.lastSourceKey);
     save_timer_->stop();  // nothing new to save
@@ -1298,8 +1272,6 @@ Core::FallSettings MainWindow::fallSettings() const
     Core::FallSettings settings{};
     settings.confirmMs          = confirm_time_spin_->value() * 1000.0;
     settings.lyingAlertMs       = lying_time_spin_->value() * 1000.0;
-    settings.minFallConfidence  = static_cast<float>(fall_confidence_spin_->value()) / 100.0F;
-    settings.minLyingConfidence = static_cast<float>(lying_confidence_spin_->value()) / 100.0F;
     return settings;
 }
 

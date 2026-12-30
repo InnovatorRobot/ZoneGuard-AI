@@ -38,9 +38,6 @@ struct ReconnectPolicy
  *
  * A camera or stream that fails or freezes is reopened until it works again or
  * stop() is called; a video file simply ends.
- *
- * This mirrors CameraLoader.py from the reference project, but uses Qt signals
- * instead of a Python queue/lock.
  */
 class FrameSource : public QObject
 {

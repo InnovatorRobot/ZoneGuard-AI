@@ -7,7 +7,6 @@
 
 #include <gtest/gtest.h>
 
-#include "core/action_recognizer.h"
 #include "core/pipeline.h"
 
 namespace
@@ -28,7 +27,7 @@ class ModelSettings : public ::testing::Test
         folder_ = base.string() + ::testing::UnitTest::GetInstance()->current_test_info()->name();
         fs::remove_all(folder_);
         fs::create_directories(folder_);
-        for (std::string const name : {"detector", "pose", "action"})
+        for (std::string const name : {"detector", "pose"})
         {
             fs::copy_file(kModels / (name + ".onnx"), folder_ / (name + ".onnx"));
             fs::copy_file(kManifests / (name + ".manifest.json"),
@@ -78,7 +77,7 @@ TEST_F(ModelSettings, MatchingModelsAreAccepted)
 
 TEST_F(ModelSettings, WithoutManifestsTheBuiltInOnesAreUsed)
 {
-    for (std::string const name : {"detector", "pose", "action"})
+    for (std::string const name : {"detector", "pose"})
     {
         fs::remove(folder_ / (name + ".manifest.json"));
     }
@@ -102,9 +101,11 @@ TEST_F(ModelSettings, AModelOfAnotherSizeIsRejected)
 TEST_F(ModelSettings, SwappedModelsAreRejected)
 {
     fs::copy_file(folder_ / "detector.onnx",
-                  folder_ / "action.onnx",
+                  folder_ / "pose.onnx",
                   fs::copy_options::overwrite_existing);
-    EXPECT_EQ(reason(), "The model has 1 inputs, but action.manifest.json lists 2");
+    EXPECT_EQ(reason(),
+              "The input \"images\" of the model has the size 1 x 3 x 416 x 416, but "
+              "pose.manifest.json says any x 3 x 256 x 192");
 }
 
 TEST_F(ModelSettings, ADamagedModelIsRejected)
@@ -133,21 +134,7 @@ TEST_F(ModelSettings, MissingAndImpossibleValuesAreNamed)
               "detector.manifest.json does not have \"postprocessing.conf_thres\"");
 }
 
-TEST_F(ModelSettings, ClassNamesMustFitTheModel)
-{
-    change("action", "\"Walking\",", "");
-    EXPECT_EQ(reason(),
-              "action.manifest.json has 6 class names, but the model has the output 1 x 7");
-}
-
-TEST_F(ModelSettings, FallClassesMustBeClassNames)
-{
-    change("action", "\"Fall Down\"", "\"Falling\"");  // the first one is the class name
-    EXPECT_EQ(reason(),
-              "action.manifest.json has the fall class \"Fall Down\", which is not a class name");
-}
-
-TEST_F(ModelSettings, PoseMustKeepTheJointsOfTheActionModel)
+TEST_F(ModelSettings, PoseMustKeepJointsThatTheModelHas)
 {
     change("pose", "15,\n      16", "15,\n      17");
     EXPECT_EQ(reason(), "pose.manifest.json keeps joint 17, but the model has 17");

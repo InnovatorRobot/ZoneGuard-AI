@@ -137,10 +137,6 @@ std::optional<AppSettings> settingsFromJson(QByteArray const& json)
     Core::FallSettings const defaults{};
     settings.fall.confirmMs    = number(fall, "confirmMs", defaults.confirmMs);
     settings.fall.lyingAlertMs = number(fall, "lyingAlertMs", defaults.lyingAlertMs);
-    settings.fall.minFallConfidence =
-        static_cast<float>(number(fall, "minFallScore", defaults.minFallConfidence));
-    settings.fall.minLyingConfidence =
-        static_cast<float>(number(fall, "minLyingScore", defaults.minLyingConfidence));
 
     QJsonValue const zones{root.value(QStringLiteral("zones"))};
     if (!zones.isObject())
@@ -187,9 +183,7 @@ QByteArray settingsToJson(AppSettings const& settings)
                              {QStringLiteral("desktop"), settings.desktopEnabled}};
     QJsonObject const fall{
         {QStringLiteral("confirmMs"), settings.fall.confirmMs},
-        {QStringLiteral("lyingAlertMs"), settings.fall.lyingAlertMs},
-        {QStringLiteral("minFallScore"), static_cast<double>(settings.fall.minFallConfidence)},
-        {QStringLiteral("minLyingScore"), static_cast<double>(settings.fall.minLyingConfidence)}};
+        {QStringLiteral("lyingAlertMs"), settings.fall.lyingAlertMs}};
     return QJsonDocument{QJsonObject{{QStringLiteral("version"), kVersion},
                                      {QStringLiteral("lastSource"), settings.lastSource},
                                      {QStringLiteral("lastSourceKey"), settings.lastSourceKey},

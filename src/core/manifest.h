@@ -21,7 +21,7 @@ class ModelError : public std::runtime_error
 };
 
 /**
- * The description of a model: its sizes, limits and class names.
+ * The description of a model: its sizes and limits.
  *
  * It is read from `<name>.manifest.json` beside `<name>.onnx`. Without that file,
  * the description in `models/onnx` of this repository is used, which is built into
@@ -41,8 +41,6 @@ class Manifest
     double number(std::string const& path, double min, double max) const;
     std::int32_t integer(std::string const& path, std::int32_t min, std::int32_t max) const;
     std::vector<std::int32_t> integers(std::string const& path) const;
-    std::string text(std::string const& path) const;
-    std::vector<std::string> texts(std::string const& path) const;
 
     /** A size of an input or output; -1 stands for "any". */
     using Shape = std::vector<std::int64_t>;

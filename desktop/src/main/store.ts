@@ -55,7 +55,6 @@ export class Store {
     this.nextAlertId = this.firstNewId;
     this.state = {
       engine: 'starting',
-      fallModel: false,
       modelProblems: [],
       phase: 'stopped',
       source: '0',
@@ -70,8 +69,6 @@ export class Store {
         desktop: true,
         confirmMs: 200,
         lyingAlertMs: 10_000,
-        minFallScore: 0.05,
-        minLyingScore: 0.05,
       },
       modelProblem: '',
       cameraLost: false,
@@ -97,7 +94,7 @@ export class Store {
   onEngineMessage(message: EngineMessage): void {
     switch (message.type) {
       case 'ready':
-        this.set({ engine: 'ready', fallModel: message.fallModel, modelProblems: message.modelProblems });
+        this.set({ engine: 'ready', modelProblems: message.modelProblems });
         if (this.wantedSource !== null) {
           this.events.command({ type: 'start', source: this.wantedSource });
         }
@@ -149,10 +146,7 @@ export class Store {
           this.addAlert('absence', message.zone, { zoneId: message.zoneId });
         } else {
           const place = message.zoneId === 0 ? 'Full picture' : message.zone;
-          this.addAlert(message.kind, `${place}, Person ${message.person}`, {
-            zoneId: message.zoneId,
-            ...(message.score === undefined ? {} : { score: message.score }),
-          });
+          this.addAlert(message.kind, `${place}, Person ${message.person}`, { zoneId: message.zoneId });
         }
         break;
       case 'alive':

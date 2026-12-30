@@ -1,8 +1,8 @@
 """Generate the tiny ONNX models in tests/data (needs `pip install onnx numpy`).
 
 They follow the input/output contract of the real models but contain no trained
-weights: a bright frame means "one person in the middle", a black frame means
-"nobody", and the action is always "Fall Down" ("Lying Down" in `lying`).
+weights: a white frame means "somebody stands in the middle", a dark grey one with a
+white spot "somebody lies there", and a black one "nobody".
 """
 
 import json
@@ -108,115 +108,91 @@ def without_turned_copy(folder):
         file.write("\n")
 
 
-def pose(folder, bias):
-    """A standing skeleton scored by mean crop brightness (about -0.45..0.55) + bias."""
+def pose(folder, sees_black=False, fail=False):
+    """A person who stands in a bright crop, lies in a grey one, and is gone in the dark.
+
+    With `sees_black`, they also lie in the dark. With `fail`, an impossible reshape makes
+    every inference fail. The size is only known while the model runs, so loading works.
+    """
     # Places in 40x56, scaled to the 384 columns and 512 rows of RTMPose.
-    joints = [(20, 6)] * 5 + [(13, 14), (27, 14), (11, 22), (29, 22), (10, 30), (30, 30)]
-    joints += [(15, 31), (25, 31), (15, 41), (25, 41), (15, 50), (25, 50)]
-    columns = np.zeros((1, 17, 384), np.float32)
-    rows = np.zeros((1, 17, 512), np.float32)
-    for joint, (x, y) in enumerate(joints):
-        columns[0, joint, round(x * 384 / 40)] = 1
-        rows[0, joint, round(y * 512 / 56)] = 1
+    standing = [(20, 6)] * 5 + [(13, 14), (27, 14), (11, 22), (29, 22), (10, 30), (30, 30)]
+    standing += [(15, 31), (25, 31), (15, 41), (25, 41), (15, 50), (25, 50)]
+    lying = [(4, 49)] * 5 + [(9, 47), (9, 51), (14, 47), (14, 51), (19, 47), (19, 51)]
+    lying += [(25, 47), (25, 51), (31, 47), (31, 51), (37, 47), (37, 51)]
+    # In the dark the crop follows the last pose, so this one must stay in its middle.
+    dark = [(round(20 + (x - 20) * 0.75), y - 21) for x, y in lying]
+    maps = {}
+    for name, joints in (("standing", standing), ("lying", lying), ("dark", dark)):
+        columns = np.zeros((1, 17, 384), np.float32)
+        rows = np.zeros((1, 17, 512), np.float32)
+        for joint, (x, y) in enumerate(joints):
+            columns[0, joint, round(x * 384 / 40)] = 0.95
+            rows[0, joint, round(y * 512 / 56)] = 0.95
+        maps[f"{name}_x"], maps[f"{name}_y"] = columns, rows
+    for axis in "xy":
+        seen = maps.pop(f"dark_{axis}")
+        maps[f"unseen_{axis}"] = seen if sees_black else 0 * seen
+
+    # The average of the normalised input is about -2 for black and 2.44 for white.
+    def average(brightness):
+        return np.float32(brightness * 4.425 - 1.986)
+
+    size, extra = "input", []
+    failing = []
+    if fail:
+        size = "impossible"
+        extra = [const("one", np.int64([1])), const("nothing", np.float32(0))]
+        failing = [
+            helper.make_node("ReduceMax", ["input"], ["most"], keepdims=0),
+            helper.make_node("Mul", ["most", "nothing"], ["none"]),
+            helper.make_node("Reshape", ["none", "one"], ["single"]),
+            helper.make_node("Add", ["single", "two"], ["wanted"]),
+            helper.make_node("Cast", ["wanted"], ["wanted_shape"], to=TensorProto.INT64),
+            helper.make_node("Reshape", ["single", "wanted_shape"], ["never"]),
+            helper.make_node("ReduceSum", ["never"], ["zero"], keepdims=0),
+            helper.make_node("Add", ["input", "zero"], ["impossible"]),
+        ]
+        extra.append(const("two", np.float32([2])))
+    nodes = [
+        *failing,
+        helper.make_node("ReduceMean", [size], ["mean"], axes=[1, 2, 3], keepdims=1),
+        helper.make_node("Squeeze", ["mean", "last"], ["brightness"]),
+        helper.make_node("Greater", ["brightness", "bright"], ["is_bright"]),
+        helper.make_node("Greater", ["brightness", "dark"], ["is_visible"]),
+    ]
+    for axis in "xy":
+        nodes += [
+            helper.make_node(
+                "Where", ["is_bright", f"standing_{axis}", f"lying_{axis}"], [f"person_{axis}"]
+            ),
+            helper.make_node(
+                "Where", ["is_visible", f"person_{axis}", f"unseen_{axis}"], [f"simcc_{axis}"]
+            ),
+        ]
     save(
         folder,
         "pose",
-        [
-            helper.make_node("ReduceMean", ["input"], ["mean"], axes=[1, 2, 3], keepdims=1),
-            helper.make_node("Squeeze", ["mean", "last"], ["brightness"]),
-            helper.make_node("Mul", ["brightness", "contrast"], ["scaled"]),
-            helper.make_node("Add", ["scaled", "bias"], ["score"]),
-            helper.make_node("Mul", ["score", "columns"], ["simcc_x"]),
-            helper.make_node("Mul", ["score", "rows"], ["simcc_y"]),
-        ],
+        nodes,
         [info("input", ["n", 3, 256, 192])],
         [info("simcc_x", ["n", 17, 384]), info("simcc_y", ["n", 17, 512])],
         [
             const("last", np.int64([3])),
-            const("contrast", np.float32(0.226)),
-            const("bias", np.float32(bias)),
-            const("columns", columns),
-            const("rows", rows),
-        ],
-    )
-
-
-def action(folder, label=6, fail=False):
-    """Always the same label, by default "Fall Down".
-
-    With `fail`, an impossible reshape makes every inference fail. The size is only
-    known while the model runs, so loading works.
-    """
-    result, extra = [helper.make_node("Add", ["nothing", "fall"], ["scores"])], []
-    if fail:
-        extra = [const("one", np.int64([1])), const("two", np.float32([2]))]
-        result = [
-            helper.make_node("Reshape", ["nothing", "one"], ["single"]),
-            helper.make_node("Add", ["single", "two"], ["size"]),
-            helper.make_node("Cast", ["size"], ["shape"], to=TensorProto.INT64),
-            helper.make_node("Reshape", ["single", "shape"], ["impossible"]),
-            helper.make_node("ReduceSum", ["impossible"], ["never"], keepdims=0),
-            helper.make_node("Add", ["never", "fall"], ["scores"]),
-        ]
-    save(
-        folder,
-        "action",
-        [
-            helper.make_node("ReduceSum", ["points"], ["a"], keepdims=0),
-            helper.make_node("ReduceSum", ["motion"], ["b"], keepdims=0),
-            helper.make_node("Add", ["a", "b"], ["sum"]),
-            helper.make_node("Mul", ["sum", "zero"], ["nothing"]),
-            *result,
-        ],
-        [info("points", [1, 3, 30, 14]), info("motion", [1, 2, 29, 14])],
-        [info("scores", [1, 7])],
-        [
-            const("zero", np.float32(0)),
-            const("fall", np.float32([[0.9 if i == label else 0 for i in range(7)]])),
+            const("bright", average(0.55)),
+            const("dark", average(0.2)),
+            *(const(name, values) for name, values in maps.items()),
             *extra,
         ],
     )
 
 
-def action_probe():
-    """Scores the largest scaled coordinate and, as "Fall Down", the largest movement."""
-    save(
-        "action_probe",
-        "action",
-        [
-            helper.make_node("Split", ["points", "parts"], ["xy", "certainty"], axis=1),
-            helper.make_node("ReduceMax", ["xy"], ["reach"], keepdims=0),
-            helper.make_node("ReduceMax", ["motion"], ["speed"], keepdims=0),
-            helper.make_node("Mul", ["reach", "first"], ["a"]),
-            helper.make_node("Mul", ["speed", "last"], ["b"]),
-            helper.make_node("Add", ["a", "b"], ["scores"]),
-        ],
-        [info("points", [1, 3, 30, 14]), info("motion", [1, 2, 29, 14])],
-        [info("scores", [1, 7])],
-        [
-            const("parts", np.int64([2, 1])),
-            const("first", np.float32([[1, 0, 0, 0, 0, 0, 0]])),
-            const("last", np.float32([[0, 0, 0, 0, 0, 0, 1]])),
-        ],
-    )
-
-
 def main():
-    action_probe()
     # 100x200 in the corner of a picture that is 800 pixels on its longer side.
     detector("corner", boxes=[(24, 48, 48, 96, 1)], only_corner=True)
-    # Pose finds nothing on an empty frame.
     detector("clean")
-    pose("clean", 0.40)
-    action("clean")
-    # The person lies down without falling.
-    detector("lying")
-    pose("lying", 0.40)
-    action("lying", label=3)
-    # On a dark frame the detector misses the person but pose still finds them.
+    pose("clean")
+    # In a black picture the detector misses the person but pose still finds them.
     detector("pose_only")
-    pose("pose_only", 0.95)
-    action("pose_only")
+    pose("pose_only", sees_black=True)
     # Two people side by side, each found twice.
     detector(
         "two_people",
@@ -227,16 +203,13 @@ def main():
             (208, 190, 80, 180, 0.7),
         ],
     )
-    pose("two_people", 0.40)
-    action("two_people")
-    # Loads, but the action model rejects every input.
-    detector("failing_action")
-    pose("failing_action", 0.40)
-    action("failing_action", fail=True)
+    pose("two_people")
+    # Loads, but the pose model never works.
+    detector("failing_pose")
+    pose("failing_pose", fail=True)
     # Loads, but the detector fails on bright frames.
     detector("failing_detector", fail_when_bright=True)
-    pose("failing_detector", 0.40)
-    action("failing_detector")
+    pose("failing_detector")
 
 
 if __name__ == "__main__":

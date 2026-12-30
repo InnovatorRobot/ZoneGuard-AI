@@ -2,7 +2,6 @@
 #define ZoneGuardAI_CORE_TRACKER_H_
 
 #include <cstdint>
-#include <deque>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -36,11 +35,9 @@ struct TrackerSettings
     double keepMs{1200.0};
     /** Frames in which somebody must be seen before they count. */
     std::int32_t confirmAfter{3};
-    /** How much of the past `poseWindow` can return. */
-    double historyMs{1200.0};
 };
 
-/** One person over time: a number, the expected box and the latest poses. */
+/** One person over time: a number, the expected box and the latest pose. */
 class Track
 {
  public:
@@ -58,29 +55,17 @@ class Track
     cv::Vec4f box() const { return motion_.box(); }
 
     /** The newest pose. */
-    Pose const& latestPose() const { return history_.back().pose; }
-
-    /**
-     * The last `count` poses at a fixed spacing, interpolated from the frames
-     * that were actually processed. Empty while the history is too short.
-     */
-    std::deque<Pose> poseWindow(std::int32_t count, double intervalMs) const;
+    Pose const& latestPose() const { return pose_; }
 
  private:
     friend class Tracker;
-
-    struct TimedPose
-    {
-        double timeMs{0.0};
-        Pose pose{};
-    };
 
     void advance(double elapsedMs);
     void see(TrackInput const& person, TrackerSettings const& settings);
 
     std::int32_t id_{0};
     BoxMotion motion_;
-    std::deque<TimedPose> history_{};
+    Pose pose_{};
     std::int32_t sightings_{1};
     bool confirmed_{false};
     bool missed_{false};

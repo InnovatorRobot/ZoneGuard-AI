@@ -1,5 +1,7 @@
-/** A video that shows one JPEG picture again and again, as an AVI file. */
-export function makeAvi(jpeg, { width, height, fps, frames }) {
+/** A video of JPEG pictures as an AVI file; `pictureOf` returns the one for each number. */
+export function makeAvi(pictureOf, { width, height, fps, frames }) {
+  const pictures = Array.from({ length: frames }, (_, number) => pictureOf(number));
+  const largest = Math.max(...new Set(pictures.map(({ length }) => length)));
   const u32 = (...values) => {
     const bytes = Buffer.alloc(values.length * 4);
     values.forEach((value, index) => bytes.writeUInt32LE(value, index * 4));
@@ -19,17 +21,21 @@ export function makeAvi(jpeg, { width, height, fps, frames }) {
 
   const header = list(
     'hdrl',
-    chunk('avih', u32(1e6 / fps, 0, 0, 0x10, frames, 0, 1, jpeg.length, width, height, 0, 0, 0, 0)),
+    chunk('avih', u32(1e6 / fps, 0, 0, 0x10, frames, 0, 1, largest, width, height, 0, 0, 0, 0)),
     list(
       'strl',
-      chunk('strh', 'vids', 'MJPG', u32(0, 0, 0, 1, fps, 0, frames, jpeg.length, 0, 0), u16(0, 0, width, height)),
+      chunk('strh', 'vids', 'MJPG', u32(0, 0, 0, 1, fps, 0, frames, largest, 0, 0), u16(0, 0, width, height)),
       chunk('strf', u32(40, width, height), u16(1, 24), 'MJPG', u32(width * height * 3, 0, 0, 0, 0)),
     ),
   );
-  const picture = chunk('00dc', jpeg);
-  const movie = list('movi', ...Array(frames).fill(picture));
-  const index = Array.from({ length: frames }, (_, number) =>
-    Buffer.concat([Buffer.from('00dc'), u32(0x10, 4 + number * picture.length, jpeg.length)]),
-  );
+  // Each picture is needed as a chunk only once, however often it is shown.
+  const chunks = new Map([...new Set(pictures)].map((jpeg) => [jpeg, chunk('00dc', jpeg)]));
+  const movie = list('movi', ...pictures.map((jpeg) => chunks.get(jpeg)));
+  let position = 4;
+  const index = pictures.map((jpeg) => {
+    const entry = Buffer.concat([Buffer.from('00dc'), u32(0x10, position, jpeg.length)]);
+    position += chunks.get(jpeg).length;
+    return entry;
+  });
   return chunk('RIFF', 'AVI ', header, movie, chunk('idx1', ...index));
 }

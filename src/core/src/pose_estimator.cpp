@@ -53,11 +53,8 @@ PoseEstimator::PoseEstimator() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-pose
 {
     // 0 lets ONNX Runtime use all available CPU cores for intra-op parallelism.
     session_options_.SetIntraOpNumThreads(0);
-    // The detector, pose and action models each own a separate ONNX Runtime
-    // thread pool. By default those pools spin-wait when idle, so while one
-    // model runs the other two pools busy-loop and steal CPU cores. Disabling
-    // spinning makes idle pools sleep, which removes the cross-session
-    // contention that otherwise inflates each stage's latency.
+    // The detector and the pose model each have their own threads. By default idle threads
+    // keep checking for work, which slows down the other model, so let them sleep.
     session_options_.AddConfigEntry("session.intra_op.allow_spinning", "0");
     session_options_.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
 }
@@ -83,7 +80,7 @@ void PoseEstimator::load(std::string const& onnxPath)
         manifest.fail("must describe the joints of an RTMPose model as outputs, not " +
                       describe(across) + " and " + describe(down));
     }
-    // The joints that the action model knows. The neck is added to them later.
+    // The joints that `FallRules` knows. The neck is added to them later.
     std::vector<std::int32_t> const joints{manifest.integers("postprocessing.keep_joints")};
     if (joints.size() != kJointsFromModel)
     {

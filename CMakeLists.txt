@@ -69,7 +69,7 @@ set_target_properties(onnxruntime PROPERTIES
 
 # --- Model descriptions -------------------------------------------------------
 # Built in for models that come without one, see src/core/manifest.h.
-foreach(model detector pose action)
+foreach(model detector pose)
     set(manifest "${CMAKE_CURRENT_SOURCE_DIR}/models/onnx/${model}.manifest.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
     string(TOUPPER "${model}_MANIFEST" variable)
@@ -87,7 +87,7 @@ add_library(zoneguard_core STATIC
     src/core/pairing.h
     src/core/tracker.h
     src/core/duplicates.h
-    src/core/action_recognizer.h
+    src/core/drawing.h
     src/core/fall_filter.h
     src/core/zone.h
     src/core/notification.h
@@ -112,7 +112,7 @@ add_library(zoneguard_core STATIC
     src/core/src/pairing.cpp
     src/core/src/tracker.cpp
     src/core/src/duplicates.cpp
-    src/core/src/action_recognizer.cpp
+    src/core/src/drawing.cpp
     src/core/src/fall_filter.cpp
     src/core/src/zone.cpp
     src/core/src/notification.cpp

@@ -1302,23 +1302,6 @@ input::placeholder {
   margin-top: 8px;
 }
 
-.advanced {
-  display: flex;
-  height: 44px;
-  align-items: center;
-  justify-content: space-between;
-  border-radius: 22px;
-}
-
-.advanced svg {
-  color: var(--text2);
-  transition: rotate 0.25s var(--ease);
-}
-
-.advanced[aria-expanded='true'] svg {
-  rotate: 180deg;
-}
-
 /* --- Movement --- */
 
 .enter {

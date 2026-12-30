@@ -25,8 +25,8 @@ std::string dataDir(std::string const& name)
     return (std::filesystem::path{ZONEGUARD_TEST_DATA} / name).string();  // or a full path
 }
 
-// Runs the real pipeline on stand-in models: a white frame shows one person in
-// the middle, a black frame is empty, and the action is always "Fall Down".
+// Runs the real pipeline on stand-in models. They see somebody in the middle who
+// stands in a white picture and lies in a grey one with a white edge. Black is empty.
 class PipelineTest : public ::testing::Test
 {
  protected:
@@ -63,8 +63,15 @@ class PipelineTest : public ::testing::Test
         pipeline_.start();
     }
 
+    enum class Scene
+    {
+        Empty,
+        Standing,
+        Lying
+    };
+
     // Processes `count` frames and returns the alerts they raised, per zone.
-    Counts feed(bool personVisible, int count)
+    Counts feed(Scene scene, int count)
     {
         int target{0};
         {
@@ -72,7 +79,12 @@ class PipelineTest : public ::testing::Test
             alerts_.clear();
             target = processed_ + count;
         }
-        cv::Mat const frame(384, 384, CV_8UC3, cv::Scalar::all(personVisible ? 255 : 0));
+        int const brightness{scene == Scene::Standing ? 255 : scene == Scene::Lying ? 100 : 0};
+        cv::Mat frame(384, 384, CV_8UC3, cv::Scalar::all(brightness));
+        if (scene == Scene::Lying)
+        {
+            frame.rowRange(0, 4) = cv::Scalar::all(255);
+        }
         for (int i{0}; i < count; ++i)
         {
             submitted_ms_ += frame_ms_;
@@ -93,6 +105,13 @@ class PipelineTest : public ::testing::Test
         }
         ADD_FAILURE() << "Timed out waiting for frames";
         return {};
+    }
+
+    // Somebody stands for 10 frames and then lies for `count` frames.
+    Counts fall(int count)
+    {
+        EXPECT_TRUE(feed(Scene::Standing, 10).empty());
+        return feed(Scene::Lying, count);
     }
 
     std::vector<std::string> problems()
@@ -125,40 +144,42 @@ Zone square(std::string const& name, float from, float to, ZoneType type = ZoneT
 TEST_F(PipelineTest, FallAlertsOnTheFullFrameByDefault)
 {
     start("clean");
-    Counts const alerts{feed(true, 40)};
+    Counts const alerts{fall( 40)};
     ASSERT_EQ(alerts.size(), 1U);
     EXPECT_GT(alerts.at("Full frame"), 0);
     EXPECT_TRUE(problems().empty());
 }
 
-// The action model needs 30 poses, so 60 frames give 31 fall predictions.
+// One frame passes before the shoulders are believed, and a fall must last five.
 TEST_F(PipelineTest, FallMustLastSeveralFrames)
 {
     start("clean");
-    EXPECT_EQ(feed(true, 60)["Full frame"], 27);
+    EXPECT_EQ(fall(60)["Full frame"], 55);
 }
 
 // Two people who stand close together must not become one.
 TEST_F(PipelineTest, NeighboursEachRaiseAlerts)
 {
     start("two_people");
-    EXPECT_EQ(feed(true, 60)["Full frame"], 2 * 27);
+    EXPECT_EQ(fall( 60)["Full frame"], 2 * 55);
 }
 
 TEST_F(PipelineTest, FallSettingsAreApplied)
 {
-    pipeline_.setFallSettings({0.05F, 0.05F, 0.0});
+    pipeline_.setFallSettings({0.0});  // at once
     start("clean");
-    EXPECT_EQ(feed(true, 60)["Full frame"], 31);
-    pipeline_.setFallSettings({0.95F, 0.95F, 0.0});  // the stand-in model says 90 %
-    EXPECT_TRUE(feed(true, 40).empty());
+    EXPECT_EQ(fall(60)["Full frame"], 59);
+    feed(Scene::Empty, 60);
+    pipeline_.setFallSettings({1000.0});
+    EXPECT_TRUE(fall(24).empty());
+    EXPECT_FALSE(feed(Scene::Lying, 10).empty());
 }
 
 TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
 {
     start("clean");
-    ASSERT_FALSE(feed(true, 40).empty());
-    EXPECT_TRUE(feed(false, 60).empty());
+    ASSERT_FALSE(fall( 40).empty());
+    EXPECT_TRUE(feed(Scene::Empty, 60).empty());
 }
 
 // In an older demo video the detector reports nobody for almost the whole clip,
@@ -166,42 +187,42 @@ TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
 TEST_F(PipelineTest, KeepsAlertingWhenOnlyThePoseModelSeesThePerson)
 {
     start("pose_only");
-    ASSERT_FALSE(feed(true, 40).empty());
-    EXPECT_EQ(feed(false, 100)["Full frame"], 100);
+    ASSERT_FALSE(fall( 40).empty());
+    EXPECT_EQ(feed(Scene::Empty, 100)["Full frame"], 100);
 }
 
 TEST_F(PipelineTest, FallOutsideTheDrawnZoneDoesNotAlert)
 {
     pipeline_.setZones({square("Corner", 0.0F, 0.2F)});
     start("clean");
-    EXPECT_TRUE(feed(true, 40).empty());
+    EXPECT_TRUE(fall( 40).empty());
 }
 
 TEST_F(PipelineTest, FallInOverlappingZonesAlertsForEach)
 {
-    pipeline_.setZones({square("A", 0.0F, 0.7F), square("B", 0.3F, 1.0F)});
+    pipeline_.setZones({square("A", 0.0F, 0.8F), square("B", 0.3F, 1.0F)});
     start("clean");
-    Counts const alerts{feed(true, 40)};
+    Counts const alerts{fall( 40)};
     ASSERT_EQ(alerts.size(), 2U);
     EXPECT_EQ(alerts.at("A"), alerts.at("B"));
 }
 
 TEST_F(PipelineTest, ModelFailureStaysReportedWhileNobodyIsInView)
 {
-    std::vector<std::string> const expected{"The action model keeps failing"};
-    start("failing_action");
-    feed(true, 60);
+    std::vector<std::string> const expected{"The pose model keeps failing"};
+    start("failing_pose");
+    feed(Scene::Standing, 60);
     EXPECT_EQ(problems(), expected);
-    feed(false, 10);  // the action model does not run, so it has not recovered
+    feed(Scene::Empty, 10);  // the pose model does not run, so it has not recovered
     EXPECT_EQ(problems(), expected);
 }
 
 TEST_F(PipelineTest, RecoveredModelClearsTheProblem)
 {
     start("failing_detector");  // fails on bright frames only
-    feed(true, 10);
+    feed(Scene::Standing, 10);
     EXPECT_EQ(problems(), std::vector<std::string>{"The detector model keeps failing"});
-    feed(false, 1);
+    feed(Scene::Empty, 1);
     EXPECT_EQ(problems(), (std::vector<std::string>{"The detector model keeps failing", ""}));
 }
 
@@ -209,17 +230,17 @@ TEST_F(PipelineTest, ResetStartsWithACleanState)
 {
     start("clean");
     pipeline_.setAlertCooldownMs(60000);
-    EXPECT_EQ(feed(true, 60)["Full frame"], 1);  // the rest is within the cooldown
+    EXPECT_EQ(fall(60)["Full frame"], 1);  // the rest is within the cooldown
 
-    // New video: no history, so 30 poses must be collected again. Track IDs
-    // start again too, and the old cooldown must not silence the new person.
+    // New video: somebody who lies there from the start has not fallen. Track IDs start
+    // again too, and the old cooldown must not silence the new person.
     pipeline_.reset();
-    EXPECT_TRUE(feed(true, 30).empty());
-    EXPECT_EQ(feed(true, 30)["Full frame"], 1);
+    EXPECT_TRUE(feed(Scene::Lying, 60).empty());
+    pipeline_.reset();
+    EXPECT_EQ(fall(60)["Full frame"], 1);
 }
 
-// The stand-in person falls from the first frame on. The action model needs 1.16 s
-// of poses and the fall must last 0.2 s, whatever the camera delivers.
+// The fall must last 0.2 s, whatever the camera delivers.
 class PipelineFrameRateTest : public PipelineTest, public ::testing::WithParamInterface<int>
 {};
 
@@ -227,9 +248,10 @@ TEST_P(PipelineFrameRateTest, AlertsAtTheSameTime)
 {
     frame_ms_ = 1000 / GetParam();
     start("clean");
-    EXPECT_FALSE(feed(true, 2 * GetParam()).empty());
-    EXPECT_GE(first_alert_ms_, 1300);
-    EXPECT_LE(first_alert_ms_, 1500);
+    EXPECT_FALSE(fall(GetParam()).empty());
+    std::int64_t const afterMs{first_alert_ms_ - 10 * frame_ms_};
+    EXPECT_GE(afterMs, 200);
+    EXPECT_LE(afterMs, 310);
     EXPECT_TRUE(low_rates_.empty());
 }
 
@@ -239,21 +261,21 @@ TEST_F(PipelineTest, LowFrameRateIsReportedUntilItRecovers)
 {
     start("clean");
     frame_ms_ = 250;
-    feed(false, 40);
+    feed(Scene::Empty, 40);
     ASSERT_EQ(low_rates_.size(), 1U);
     EXPECT_NEAR(low_rates_.front(), 4.0, 0.5);
     frame_ms_ = 50;
-    feed(false, 130);
+    feed(Scene::Empty, 130);
     ASSERT_EQ(low_rates_.size(), 2U);
     EXPECT_EQ(low_rates_.back(), 0.0);
 }
 
 TEST_F(PipelineTest, LongLieRaisesItsOwnAlertType)
 {
-    start("lying");
+    start("clean");
     frame_ms_ = 100;
-    EXPECT_TRUE(feed(true, 100).empty());
-    EXPECT_FALSE(feed(true, 30).empty());
+    EXPECT_TRUE(feed(Scene::Lying, 100).empty());
+    EXPECT_FALSE(feed(Scene::Lying, 30).empty());
     EXPECT_EQ(last_type_, AlertType::PersonOnGround);
 }
 
@@ -265,27 +287,27 @@ TEST_F(PipelineTest, FramesNameTheZonesInAlarm)
     corner.id = 4;
     pipeline_.setZones({bed, corner});
     start("clean");
-    feed(true, 40);
+    fall( 40);
     EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{3});
-    feed(false, 60);
+    feed(Scene::Empty, 60);
     EXPECT_TRUE(alarm_zone_ids_.empty());
 }
 
 TEST_F(PipelineTest, LyingInARestZoneRaisesNoAlert)
 {
     pipeline_.setZones({square("Room", 0.0F, 1.0F), square("Bed", 0.2F, 0.8F, ZoneType::Rest)});
-    start("lying");
+    start("clean");
     frame_ms_ = 100;
-    EXPECT_TRUE(feed(true, 200).empty());
+    EXPECT_TRUE(feed(Scene::Lying, 200).empty());
 }
 
 TEST_F(PipelineTest, FallsAlertInARestZoneButNotInAnIgnoredOne)
 {
     pipeline_.setZones({square("Bed", 0.2F, 0.8F, ZoneType::Rest)});
     start("clean");
-    EXPECT_GT(feed(true, 40)["Bed"], 0);
+    EXPECT_GT(fall( 40)["Bed"], 0);
     pipeline_.setZones({square("Bed", 0.2F, 0.8F, ZoneType::Ignore)});
-    EXPECT_TRUE(feed(true, 40).empty());
+    EXPECT_TRUE(fall( 40).empty());
 }
 
 // Without a graphics card, or with a typing mistake, everything runs on the CPU.
@@ -304,7 +326,7 @@ TEST_F(PipelineTest, UnavailableDeviceFallsBackToTheCpu)
         ++processed_;
     });
     pipeline_.start();
-    feed(true, 5);
+    feed(Scene::Standing, 5);
     EXPECT_TRUE(problems().empty());
 }
 
@@ -315,21 +337,21 @@ int pixelsOf(cv::Mat const& frame, cv::Scalar const& color)
     return cv::countNonZero(mask);
 }
 
-// Without an alert, so that only the label can be red. OpenCV uses blue, green, red.
-TEST_F(PipelineTest, FallLabelsAreRedAndLyingLabelsOrange)
+// Without an alert, so that only the kind of action can colour the box. OpenCV uses
+// blue, green, red.
+TEST_F(PipelineTest, FallsAreDrawnInRedAndLyingInOrange)
 {
     cv::Scalar const red{0, 0, 255};
     cv::Scalar const orange{0, 200, 255};
     pipeline_.setZones({square("Corner", 0.0F, 0.1F)});
     start("clean");
-    feed(true, 40);
-    EXPECT_GT(pixelsOf(last_frame_, red), 50);
+    feed(Scene::Standing, 20);
+    EXPECT_EQ(pixelsOf(last_frame_, red) + pixelsOf(last_frame_, orange), 0);
+    feed(Scene::Lying, 20);
+    EXPECT_GT(pixelsOf(last_frame_, red), 500);
     EXPECT_EQ(pixelsOf(last_frame_, orange), 0);
-
-    pipeline_.reset();
-    ASSERT_TRUE(pipeline_.loadModels(dataDir("lying")));
-    feed(true, 40);
-    EXPECT_GT(pixelsOf(last_frame_, orange), 50);
+    feed(Scene::Lying, 60);  // the fall is over
+    EXPECT_GT(pixelsOf(last_frame_, orange), 500);
     EXPECT_EQ(pixelsOf(last_frame_, red), 0);
 }
 
@@ -337,39 +359,27 @@ TEST(PipelineModels, MissingModelsAreNamed)
 {
     Pipeline pipeline{};
     EXPECT_FALSE(pipeline.loadModels("/nonexistent"));
-    ASSERT_EQ(pipeline.modelProblems().size(), 2U);  // the action model is optional
+    ASSERT_EQ(pipeline.modelProblems().size(), 2U);
     EXPECT_EQ(pipeline.modelProblems().front().path, "/nonexistent/detector.onnx");
     EXPECT_EQ(pipeline.modelProblems().front().reason, "");
     EXPECT_TRUE(pipeline.loadModels(dataDir("clean")));
     EXPECT_TRUE(pipeline.modelProblems().empty());
 }
 
-TEST_F(PipelineTest, PeopleAreFollowedWithoutTheActionModel)
+TEST_F(PipelineTest, StandingRaisesNoAlert)
 {
-    std::filesystem::path const folder{std::filesystem::temp_directory_path() /
-                                       "zoneguard-no-action"};
-    std::filesystem::remove_all(folder);
-    std::filesystem::copy(dataDir("clean"), folder);
-    std::filesystem::remove(folder / "action.onnx");
     std::atomic<int> people{0};
     pipeline_.setResultCallback([&](cv::Mat const&, auto const& seen, auto const&) {
         people = static_cast<int>(seen.size());
     });
-    start(folder.string());
-    EXPECT_FALSE(pipeline_.usesActionModel());
-    EXPECT_TRUE(feed(true, 60).empty());
+    start("clean");
+    EXPECT_TRUE(feed(Scene::Standing, 300).empty());
     EXPECT_EQ(people, 1);
-    std::filesystem::remove_all(folder);
 }
 
 // The person stands in the middle, their feet near the lower edge of the box.
-TEST_F(PipelineTest, EnteringANoEntryZoneAlertsOncePerVisitWithoutTheActionModel)
+TEST_F(PipelineTest, EnteringANoEntryZoneAlertsOncePerVisit)
 {
-    std::filesystem::path const folder{std::filesystem::temp_directory_path() /
-                                       "zoneguard-entry"};
-    std::filesystem::remove_all(folder);
-    std::filesystem::copy(dataDir("clean"), folder);
-    std::filesystem::remove(folder / "action.onnx");
     Zone floor{square("Floor", 0.6F, 0.9F, ZoneType::NoEntry)};
     floor.polygon = {{0.3F, 0.6F}, {0.7F, 0.6F}, {0.7F, 0.9F}, {0.3F, 0.9F}};
     floor.id      = 5;
@@ -378,32 +388,26 @@ TEST_F(PipelineTest, EnteringANoEntryZoneAlertsOncePerVisitWithoutTheActionModel
     wall.id      = 6;
     wall.polygon = {{0.3F, 0.1F}, {0.7F, 0.1F}, {0.7F, 0.5F}, {0.3F, 0.5F}};
     pipeline_.setZones({floor, wall});
-    start(folder.string());
-    EXPECT_EQ(feed(true, 100), (Counts{{"Floor", 1}}));
+    start("clean");
+    EXPECT_EQ(feed(Scene::Standing, 100), (Counts{{"Floor", 1}}));
     EXPECT_EQ(last_type_, AlertType::Entry);
     EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
-    std::filesystem::remove_all(folder);
 }
 
 TEST_F(PipelineTest, StayingTooLongAlertsOnceAndSurvivesAnOutage)
 {
-    std::filesystem::path const folder{std::filesystem::temp_directory_path() / "zoneguard-stay"};
-    std::filesystem::remove_all(folder);
-    std::filesystem::copy(dataDir("clean"), folder);
-    std::filesystem::remove(folder / "action.onnx");
     Zone bath{square("Bath", 0.0F, 1.0F, ZoneType::TimeLimit)};
     bath.id             = 5;
     bath.maxStaySeconds = 10;
     pipeline_.setZones({bath});
-    start(folder.string());
-    EXPECT_TRUE(feed(true, 200).empty());  // 8 seconds
+    start("clean");
+    EXPECT_TRUE(feed(Scene::Standing, 200).empty());  // 8 seconds
     pipeline_.resetAfterOutage(6000);
-    EXPECT_EQ(feed(true, 400), (Counts{{"Bath", 1}}));
+    EXPECT_EQ(feed(Scene::Standing, 400), (Counts{{"Bath", 1}}));
     EXPECT_EQ(last_type_, AlertType::LongStay);
     EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
     pipeline_.reset();  // another source
-    EXPECT_TRUE(feed(true, 200).empty());
-    std::filesystem::remove_all(folder);
+    EXPECT_TRUE(feed(Scene::Standing, 200).empty());
 }
 
 TEST_F(PipelineTest, NobodySeenForTooLongAlertsOnce)
@@ -412,16 +416,16 @@ TEST_F(PipelineTest, NobodySeenForTooLongAlertsOnce)
     room.id                = 5;
     room.maxAbsenceSeconds = 10;
     pipeline_.setZones({room});
-    start("lying");
-    EXPECT_TRUE(feed(false, 200).empty());  // 8 seconds
-    feed(true, 25);                         // somebody walks through
-    EXPECT_TRUE(feed(false, 200).empty());
+    start("clean");
+    EXPECT_TRUE(feed(Scene::Empty, 200).empty());  // 8 seconds
+    feed(Scene::Standing, 25);                         // somebody walks through
+    EXPECT_TRUE(feed(Scene::Empty, 200).empty());
     pipeline_.resetAfterOutage(60000);  // nothing could be seen, so this does not count
-    EXPECT_TRUE(feed(false, 25).empty());
-    EXPECT_EQ(feed(false, 200), (Counts{{"Room", 1}}));
+    EXPECT_TRUE(feed(Scene::Empty, 25).empty());
+    EXPECT_EQ(feed(Scene::Empty, 200), (Counts{{"Room", 1}}));
     EXPECT_EQ(last_type_, AlertType::Absence);
     EXPECT_EQ(alarm_zone_ids_, std::vector<std::int32_t>{5});
-    feed(true, 25);
+    feed(Scene::Standing, 25);
     EXPECT_TRUE(alarm_zone_ids_.empty());
 }
 
@@ -432,7 +436,7 @@ TEST_F(PipelineTest, AFailingModelDoesNotMeanThatNobodyIsThere)
     room.maxAbsenceSeconds = 10;
     pipeline_.setZones({room});
     start("failing_detector");  // fails on bright frames only
-    EXPECT_TRUE(feed(true, 400).empty());
-    EXPECT_EQ(feed(false, 300), (Counts{{"Room", 1}}));
+    EXPECT_TRUE(feed(Scene::Standing, 400).empty());
+    EXPECT_EQ(feed(Scene::Empty, 300), (Counts{{"Room", 1}}));
 }
 }  // namespace

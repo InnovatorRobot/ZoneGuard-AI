@@ -67,7 +67,7 @@ one is ready. Don't run both at once: they share one settings file.
 ## How it works
 
 ZoneGuard follows the steps of the original `Human-Falling-Detect-Tracks` project (find
-people, find their joints, recognise the action) in C++ with ONNX Runtime. It also
+people, find their joints, see what they do) in C++ with ONNX Runtime. It also
 searches a turned copy of each picture, to find people who are lying down.
 
 ```
@@ -342,9 +342,9 @@ problems.
 
 ## Licence and allowed use
 
-ZoneGuard's own code is under [Apache-2.0](LICENSE), but **the models and some ported code
-have stricter terms**. The pose model may only be used for non-commercial research.
-Don't sell ZoneGuard, use it in a business or publish its models before that is solved.
+ZoneGuard's own code is under [Apache-2.0](LICENSE). The models are downloaded separately,
+and the training data of the pose model has unclear terms. Settle that before you sell
+ZoneGuard or use it in a business.
 [THIRD_PARTY.md](THIRD_PARTY.md) lists every part with its licence and what is still open.
 
 ## Project layout
@@ -363,7 +363,7 @@ ZoneGuard-AI/
 │   │   ├── duplicates.*    # one measurement per person
 │   │   ├── session.*       # opens a model on the CPU or graphics card
 │   │   ├── fall_rules.*    # recognises falls and lying from the joints
-│   │   ├── action_recognizer.* # optional: a trained fall model instead of the rules
+│   │   ├── drawing.*       # draws people on the picture of the Qt app
 │   │   ├── fall_filter.*  # confirms a fall over several predictions
 │   │   ├── zone.*          # monitoring zones (ROI) + containment checks
 │   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
@@ -384,5 +384,4 @@ ZoneGuard-AI/
 ├── docs/engine-protocol.md # how the interface and the engine talk
 ├── models/onnx/            # descriptions (manifests) of the models
 ├── tools/get_models.py     # downloads the models
-├── tools/export/           # train and export the models, see its README.md
 ```

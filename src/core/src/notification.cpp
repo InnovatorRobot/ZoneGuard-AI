@@ -96,8 +96,7 @@ NotificationClient::Sink NotificationClient::consoleSink()
     return [](Alert const& alert) {
         std::cerr << "[ALERT] " << describe(alert.type) << ": track " << alert.trackId
                   << " in zone '" << alert.zoneName
-                  << "': " << alert.action << " (" << alert.confidence * 100.0F << "%) @ "
-                  << alert.timestampMs << "ms" << std::endl;
+                  << "' @ " << alert.timestampMs << "ms" << std::endl;
     };
 }
 

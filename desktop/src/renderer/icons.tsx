@@ -6,7 +6,6 @@ export {
   Bell,
   BellRing,
   Check,
-  ChevronDown,
   CircleCheck,
   CircleSlash2,
   Copy,

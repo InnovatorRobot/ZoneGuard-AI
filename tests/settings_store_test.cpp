@@ -60,7 +60,6 @@ TEST_F(SettingsStoreTest, SettingsSurviveARoundTrip)
     EXPECT_TRUE(loaded.desktopEnabled);
     EXPECT_DOUBLE_EQ(loaded.fall.confirmMs, 700.0);
     EXPECT_DOUBLE_EQ(loaded.fall.lyingAlertMs, 30000.0);
-    EXPECT_FLOAT_EQ(loaded.fall.minFallConfidence, 0.05F);
 
     ASSERT_EQ(loaded.zones.size(), 2U);
     ASSERT_EQ(loaded.zones.at("rtsp://cam/live").size(), 1U);

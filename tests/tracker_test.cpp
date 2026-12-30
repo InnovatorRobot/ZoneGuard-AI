@@ -106,38 +106,6 @@ TEST(Tracker, ExpiryIsATimeNotAFrameCount)
     }
 }
 
-// Someone speeds up steadily, as in a fall. The last 1.16 s must look the same
-// to the action model at every camera frame rate.
-TEST(Tracker, PoseWindowDoesNotDependOnTheFrameRate)
-{
-    for (int const fps : {10, 15, 25, 30, 60})
-    {
-        Tracker tracker{};
-        double const frameMs{1000.0 / fps};
-        auto const heightAt = [](double timeMs) {
-            return static_cast<float>(100.0 * (timeMs / 1000.0) * (timeMs / 1000.0));
-        };
-        for (int i{0}; i <= 2 * fps; ++i)
-        {
-            TrackInput input{person()};
-            input.keypoints.keypoints.push_back({0.0F, heightAt(i * frameMs), 1.0F});
-            step(tracker, {input}, i == 0 ? 0.0 : frameMs);
-            if (i * frameMs < 1100.0)
-            {
-                EXPECT_TRUE(tracker.tracks().front().poseWindow(30, 40.0).empty()) << fps;
-            }
-        }
-
-        auto const window{tracker.tracks().front().poseWindow(30, 40.0)};
-        ASSERT_EQ(window.size(), 30U) << fps;
-        for (int i{0}; i < 30; ++i)
-        {
-            EXPECT_NEAR(window[i].keypoints.front().y, heightAt(2000.0 - (29 - i) * 40.0), 0.3F)
-                << fps << " FPS, pose " << i;
-        }
-    }
-}
-
 // Joining the closest pair first would give the right person the box of the left
 // one, so all pairs must be compared together.
 TEST(Tracker, NeighboursKeepTheirNumbers)
