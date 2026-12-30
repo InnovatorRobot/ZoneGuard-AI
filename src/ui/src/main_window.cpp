@@ -195,7 +195,7 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
         }
         missing_models_ =
             (models_ready_ ? tr("Falls are not recognised. "
-                                "Only no-entry zones and time limits raise alerts.")
+                                "Only zones with a rule of their own raise alerts.")
                            : tr("Fall detection is unavailable.")) +
             tr(" These models cannot be used:\n%1\n"
                "Add the right files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
@@ -226,11 +226,7 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
     });
     pipeline_->setAlertCallback([this](Core::Alert const& alert) {
         QString const zoneName{QString::fromStdString(alert.zoneName)};
-        QString const action{alert.type == Core::AlertType::Fall    ? tr("Fall detected")
-                             : alert.type == Core::AlertType::Entry ? tr("No-entry zone entered")
-                             : alert.type == Core::AlertType::LongStay
-                                 ? tr("Stayed too long")
-                                 : tr("Person on the ground")};
+        QString const action{tr(Core::describe(alert.type))};
         std::int32_t const trackId{alert.trackId};
         QMetaObject::invokeMethod(
             this,
@@ -518,7 +514,7 @@ QWidget* MainWindow::buildZonesPage()
     zone_type_combo_ = new QComboBox(page);
     zone_type_combo_->setObjectName(QStringLiteral("zoneType"));
     zone_type_combo_->setMinimumHeight(kControlHeight);
-    zone_type_combo_->addItems({tr("Monitor"), tr("Rest area (bed, sofa)"), tr("Ignore"), tr("No entry"), tr("Time limit")});
+    zone_type_combo_->addItems({tr("Monitor"), tr("Rest area (bed, sofa)"), tr("Ignore"), tr("No entry"), tr("Time limit"), tr("Nobody seen")});
     zone_type_hint_label_ = mutedLabel({});
     auto* const details{new QFormLayout{}};
     details->setVerticalSpacing(10);
@@ -892,7 +888,8 @@ void MainWindow::updateStatus()
     bool const zonesOnly{!missing_models_.isEmpty() && models_ready_ &&
                          std::any_of(zones_.begin(), zones_.end(), [](Core::Zone const& zone) {
                              return zone.enabled && (zone.type == Core::ZoneType::NoEntry ||
-                                                     zone.type == Core::ZoneType::TimeLimit);
+                                                     zone.type == Core::ZoneType::TimeLimit ||
+                                                     zone.type == Core::ZoneType::Absence);
                          })};
     if ((!missing_models_.isEmpty() && !zonesOnly) || !model_problem_.isEmpty() ||
         !camera_problem_.isEmpty())
@@ -1251,6 +1248,14 @@ void MainWindow::updateZoneDetails()
             case Core::ZoneType::Ignore:
                 hint = tr("Nothing raises alerts here, not even falls.");
                 break;
+            case Core::ZoneType::Absence:
+                hint = tr("Nobody seen here for %1 h raises an alert, and so do falls. The "
+                          "new app can change the time and the hours of the day.")
+                           .arg(zones_[static_cast<std::size_t>(row)].maxAbsenceSeconds / 3600.0,
+                                0,
+                                'g',
+                                3);
+                break;
             case Core::ZoneType::TimeLimit:
                 hint = tr("Staying longer than %1 min raises an alert, and so do falls. The "
                           "new app can change the time.")
@@ -1361,6 +1366,10 @@ void MainWindow::refreshZoneList()
         else if (zone.type == Core::ZoneType::TimeLimit)
         {
             label = tr("%1 (time limit)").arg(label);
+        }
+        else if (zone.type == Core::ZoneType::Absence)
+        {
+            label = tr("%1 (nobody seen)").arg(label);
         }
         auto* item{new QListWidgetItem(zoneIcon(zone.type), label, zone_list_)};
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);

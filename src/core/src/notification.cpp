@@ -20,9 +20,11 @@ char const* describe(AlertType type)
         case AlertType::Entry:
             return "No-entry zone entered";
         case AlertType::LongStay:
+            return "Stayed too long";
+        case AlertType::Absence:
             break;
     }
-    return "Stayed too long";
+    return "Nobody seen";
 }
 
 NotificationClient::NotificationClient(Clock clock) : clock_{std::move(clock)}

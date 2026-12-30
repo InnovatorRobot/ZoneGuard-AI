@@ -17,7 +17,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{4};
+constexpr int kProtocolVersion{5};
 constexpr std::size_t kMaxZones{100};
 
 QString const kStopped{QStringLiteral("stopped")};
@@ -33,6 +33,24 @@ double numberIn(QJsonObject const& object, char const* key, double current, doub
 {
     double const value{object.value(QLatin1String(key)).toDouble(current)};
     return std::isfinite(value) ? std::clamp(value, low, high) : current;
+}
+
+QString kindOf(Core::AlertType type)
+{
+    switch (type)
+    {
+        case Core::AlertType::Fall:
+            return QStringLiteral("fall");
+        case Core::AlertType::PersonOnGround:
+            return QStringLiteral("ground");
+        case Core::AlertType::Entry:
+            return QStringLiteral("entry");
+        case Core::AlertType::LongStay:
+            return QStringLiteral("stay");
+        case Core::AlertType::Absence:
+            break;
+    }
+    return QStringLiteral("absence");
 }
 
 char const* describe(Core::PolygonProblem problem)
@@ -366,13 +384,11 @@ void Engine::onAlert(Core::Alert const& alert)
 {
     // On the worker thread, so an alert never waits for anything else.
     QJsonObject message{typed("alert")};
-    message.insert(QStringLiteral("kind"),
-                   alert.type == Core::AlertType::Fall    ? QStringLiteral("fall")
-                   : alert.type == Core::AlertType::Entry ? QStringLiteral("entry")
-                   : alert.type == Core::AlertType::LongStay
-                       ? QStringLiteral("stay")
-                       : QStringLiteral("ground"));
-    message.insert(QStringLiteral("person"), alert.trackId);
+    message.insert(QStringLiteral("kind"), kindOf(alert.type));
+    if (alert.type != Core::AlertType::Absence)
+    {
+        message.insert(QStringLiteral("person"), alert.trackId);
+    }
     message.insert(QStringLiteral("zoneId"), alert.zoneId);
     message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
     if (alert.type == Core::AlertType::Fall || alert.type == Core::AlertType::PersonOnGround)

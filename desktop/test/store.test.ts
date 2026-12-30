@@ -63,6 +63,7 @@ const zone = (type: Zone['type'], enabled: boolean): Zone => ({
   alertFrom: 0,
   alertTo: 0,
   maxStaySeconds: 600,
+  maxAbsenceSeconds: 14400,
 });
 
 test('a fall stays in the title bar until it is acknowledged', () => {
@@ -193,6 +194,11 @@ test('entering a no-entry zone works without the action model, and the app says 
   expect(modeOf(store.state)).toBe('zonesOnly');
   send({ type: 'alert', kind: 'stay', person: 2, zoneId: 1, zone: 'Bath' });
   expect(store.state.alerts[0]).toMatchObject({ title: 'Stayed too long', detail: 'Bath, Person 2', status: 'open' });
+  store.acknowledge();
+  phase('running', { zones: [zone('absence', true)] });
+  expect(modeOf(store.state)).toBe('zonesOnly');
+  send({ type: 'alert', kind: 'absence', zoneId: 1, zone: 'Kitchen' });
+  expect(store.state.alerts[0]).toMatchObject({ title: 'Nobody seen', detail: 'Kitchen', status: 'open' });
   store.acknowledge();
   phase('running', { zones: [zone('noEntry', false)] });
   expect(modeOf(store.state)).toBe('lost');

@@ -1178,6 +1178,8 @@ input::placeholder {
 }
 
 .zone-text > span {
+  overflow: visible;
+  white-space: normal;
   color: var(--text2);
   font-size: 13px;
   line-height: 18px;

@@ -75,12 +75,8 @@ bool Zone::containsNormalized(cv::Point2f normalizedPoint) const
     return cv::pointPolygonTest(polygon, normalizedPoint, false) >= 0.0;
 }
 
-bool Zone::forbidsEntryAt(std::int32_t minuteOfDay) const
+bool Zone::isActiveAt(std::int32_t minuteOfDay) const
 {
-    if (type != ZoneType::NoEntry)
-    {
-        return false;
-    }
     if (alertFrom == alertTo)
     {
         return true;
@@ -88,6 +84,11 @@ bool Zone::forbidsEntryAt(std::int32_t minuteOfDay) const
     bool const afterStart{minuteOfDay >= alertFrom};
     bool const beforeEnd{minuteOfDay < alertTo};
     return alertFrom < alertTo ? afterStart && beforeEnd : afterStart || beforeEnd;
+}
+
+bool Zone::forbidsEntryAt(std::int32_t minuteOfDay) const
+{
+    return type == ZoneType::NoEntry && isActiveAt(minuteOfDay);
 }
 
 void ZoneMonitor::setZones(std::vector<Zone> zones)

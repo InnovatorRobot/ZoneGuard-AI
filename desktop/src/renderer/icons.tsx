@@ -1,4 +1,4 @@
-import { BellRing, createLucideIcon, DoorOpen, type LucideIcon, Timer, VideoOff } from 'lucide-react';
+import { BellRing, createLucideIcon, DoorOpen, type LucideIcon, Timer, UserSearch, VideoOff } from 'lucide-react';
 import type { AlertKind } from '../shared/types';
 
 export {
@@ -33,6 +33,7 @@ export {
   Square,
   Sun,
   Timer,
+  UserSearch,
   Trash2,
   TriangleAlert,
   Undo2,
@@ -62,6 +63,7 @@ export const ALERT_ICONS: Record<AlertKind, LucideIcon> = {
   ground: PersonLying,
   entry: DoorOpen,
   stay: Timer,
+  absence: UserSearch,
   offline: VideoOff,
   test: BellRing,
 };

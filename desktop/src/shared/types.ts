@@ -1,6 +1,6 @@
 /** What the engine sends and what the windows show. See docs/engine-protocol.md. */
 
-export type ZoneType = 'monitor' | 'noEntry' | 'timeLimit' | 'rest' | 'ignore';
+export type ZoneType = 'monitor' | 'noEntry' | 'timeLimit' | 'absence' | 'rest' | 'ignore';
 /** Relative to the picture: 0 to 1 from the left and from the top. */
 export type Point = [number, number];
 
@@ -11,13 +11,15 @@ export interface Zone {
   enabled: boolean;
   points: Point[];
   /**
-   * When entering a no-entry zone raises an alert, in minutes after midnight. It may
+   * When a no-entry or absence zone does its own work, in minutes after midnight. It may
    * span midnight; two equal values mean always.
    */
   alertFrom: number;
   alertTo: number;
   /** For a time limit: staying longer raises an alert. */
   maxStaySeconds: number;
+  /** For an absence zone: nobody seen for longer raises an alert. */
+  maxAbsenceSeconds: number;
 }
 
 export interface Settings {
@@ -78,6 +80,7 @@ export type EngineMessage =
       save: string;
     }
   | { type: 'alert'; kind: 'fall' | 'ground' | 'entry' | 'stay'; person: number; zoneId: number; zone: string; score?: number }
+  | { type: 'alert'; kind: 'absence'; zoneId: number; zone: string }
   | { type: 'alert'; kind: 'offline' }
   | { type: 'error'; message: string };
 
@@ -87,7 +90,7 @@ export type EngineCommand =
   | { type: 'setZones'; zones: Zone[] }
   | { type: 'setSettings'; settings: Partial<Settings> };
 
-export type AlertKind = 'fall' | 'ground' | 'entry' | 'stay' | 'offline' | 'test';
+export type AlertKind = 'fall' | 'ground' | 'entry' | 'stay' | 'absence' | 'offline' | 'test';
 
 export interface Alert {
   id: number;
@@ -98,7 +101,7 @@ export interface Alert {
   zoneId?: number;
   /** Unix time in milliseconds. */
   time: number;
-  /** Alerts about a person stay open until somebody has seen them. */
+  /** Alerts about people stay open until somebody has seen them. */
   status: 'open' | 'acknowledged' | 'info';
   /** Somebody looked and nothing had happened. */
   falseAlarm?: boolean;

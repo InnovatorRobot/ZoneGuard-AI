@@ -7,7 +7,7 @@
 | `action.onnx` | ST-GCN | Falls, from 1.2 seconds of poses | Not available ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)) |
 
 Without `action.onnx`, ZoneGuard finds and follows people but **does not recognise
-falls**. Only no-entry zones and time limits raise alerts. Both apps say so the whole time.
+falls**. Only no-entry zones, time limits and absence zones raise alerts. Both apps say so the whole time.
 
 Read [THIRD_PARTY.md](../THIRD_PARTY.md) before you use the models for anything but tests.
 

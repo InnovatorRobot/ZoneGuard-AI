@@ -1,4 +1,4 @@
-# Engine protocol (version 4)
+# Engine protocol (version 5)
 
 `zoneguard-engine` is ZoneGuard without a window. It owns the camera, the
 detection, the zones and `settings.json`. The Electron app in `desktop/` starts
@@ -45,11 +45,12 @@ pictures; `J` messages always arrive, in order.
 | `state` | `phase` (`stopped`, `connecting`, `running`), `source`, `sourceKey`, `zones`, `error`, `ended` (a video file is finished) |
 | `zones` | `zones` as they are used now, `problem` (why the last change was refused) |
 | `problems` | `model`, `cameraLost`, `stalled` (no picture processed for 10 seconds), `slowFps` (0 if fast enough), `settings`, `save`. Empty, false or 0 means no problem. |
-| `alert` | `kind`: `fall`, `ground` (lying too long), `entry` (somebody is in a no-entry zone), `stay` (somebody is in a zone for too long) or `offline` (camera lost for 30 seconds). The first four add `person`, `zoneId` and `zone`; the first two also `score` (0 to 1). |
+| `alert` | `kind`: `fall`, `ground` (lying too long), `entry` (somebody is in a no-entry zone), `stay` (somebody is in a zone for too long), `absence` (nobody was seen in a zone for too long) or `offline` (camera lost for 30 seconds). The first five add `zoneId` and `zone`, the first four also `person`; the first two `score` as well (0 to 1). |
 | `alive` | Sent every second. Without it the engine hangs and should be restarted. |
 | `error` | `message`: a command was not understood. |
 
-A zone has `id`, `name`, `type` (`monitor`, `noEntry`, `timeLimit`, `rest`, `ignore`), `enabled`,
-`points` (`[[x, y], …]`), `alertFrom` and `alertTo`: when entering a no-entry zone raises
-an alert, in minutes after midnight. Without them, or with two equal values, always. `maxStaySeconds` is the longest stay in a zone with a
-time limit (600 if missing).
+A zone has `id`, `name`, `type` (`monitor`, `noEntry`, `timeLimit`, `absence`, `rest`, `ignore`), `enabled`,
+`points` (`[[x, y], …]`), `alertFrom` and `alertTo`: when a `noEntry` or `absence`
+zone does its own work, in minutes after midnight. Without them, or with two equal values, always. `maxStaySeconds` is the longest stay in a zone with a
+time limit (600 if missing), `maxAbsenceSeconds` the longest time without anybody in an
+absence zone (14400 if missing).
