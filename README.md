@@ -384,5 +384,4 @@ ZoneGuard-AI/
 ├── docs/engine-protocol.md # how the interface and the engine talk
 ├── models/onnx/            # descriptions (manifests) of the models
 ├── tools/get_models.py     # downloads the models
-├── tools/export/           # train and export the models, see its README.md
 ```

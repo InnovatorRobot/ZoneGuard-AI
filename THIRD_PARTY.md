@@ -21,13 +21,13 @@ It is not legal advice.
    that also limits a trained model is not settled. A model trained on data with clear
    terms would avoid the question.
 2. **Earlier person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. The app no
-   longer uses it. Its weights were in this repository until December 2026 and are still
-   in its history; the training and export scripts in `tools/export` still need Ultralytics.
+   longer uses it. Its weights and the scripts that trained it were in this repository until
+   December 2026 and are still in its history.
 3. **Original project: no licence.** `Human-Falling-Detect-Tracks`, on which ZoneGuard was
    first based, does not state one. Its fall model and the code that was ported from it
    were removed or written anew, but not by somebody who had never seen the old code. The
    order of the steps (find people, find their joints, follow them, recognise falls) is
-   still the same. `tools/export` can still export its pose model.
+   still the same.
 4. **History of this repository.** Besides those weights, it still holds the first person
    detector, `assets/demo.gif`, a real video of unknown origin, the earlier code
    from the original project, and the earlier tracking code, which came from [Deep SORT](https://github.com/nwojke/deep_sort) (GPL-3.0). All
@@ -65,7 +65,7 @@ It is not legal advice.
 
 Putting Qt, OpenCV or FFmpeg into a package yourself brings duties of its own, such as
 adding their licence texts. The tools that only build or test the new app are listed in
-`desktop/package-lock.json`; those for exporting models in `tools/export/requirements.txt`.
+`desktop/package-lock.json`.
 
 Alerts on a phone use an [ntfy](https://github.com/binwiederhier/ntfy) server over the
 internet; none of its code is included.

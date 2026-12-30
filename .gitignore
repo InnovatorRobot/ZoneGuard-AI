@@ -68,13 +68,13 @@ vcpkg_installed/
 Testing/
 .cache/
 
-# Python (export tooling)
+# Python
 __pycache__/
 *.pyc
 .venv/
 venv/
 
-# Exported models (large; regenerate via tools/export)
+# Models (large; tools/get_models.py downloads them)
 models/onnx/**/*.onnx
 models/onnx/**/*.onnx.data
 
