@@ -1,6 +1,10 @@
-# Export the models
+# Export the original models
 
-These scripts turn the three PyTorch models into the ONNX files the app loads:
+> **`export_detector.py` and `export_pose.py` no longer fit the app.** It now uses YOLOX and
+> RTMPose, see [docs/models.md](../../docs/models.md), and rejects these older models with
+> a message. Only `export_action.py` still makes a file it can load.
+
+These scripts turn the three original PyTorch models into ONNX files:
 
 | Script | Model | File | Input | Output |
 |---|---|---|---|---|

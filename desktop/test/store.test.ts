@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Store } from '../src/main/store';
-import { coverageOf, describeSource, modeOf } from '../src/shared/status';
+import { coverageOf, describeSource, modeOf, notMonitoringReason } from '../src/shared/status';
 import type { Alert, EngineCommand, EngineMessage, ModelProblem, Phase, Zone } from '../src/shared/types';
 
 let commands: EngineCommand[];
@@ -29,8 +29,8 @@ const CAMERA = 'rtsp://user:secret@cam/1';
 const SHOWN = 'rtsp://***@cam/1';
 
 const send = (message: EngineMessage) => store.onEngineMessage(message);
-const ready = (modelProblems: ModelProblem[] = []) =>
-  send({ type: 'ready', protocol: 2, modelProblems });
+const ready = (modelProblems: ModelProblem[] = [], canStart = modelProblems.length === 0) =>
+  send({ type: 'ready', protocol: 2, canStart, modelProblems });
 const phase = (value: Phase, more: { error?: string; ended?: boolean; zones?: Zone[] } = {}) =>
   send({
     type: 'state',
@@ -169,6 +169,13 @@ test('missing models say that nobody is monitored', () => {
   ready([{ path: 'pose.onnx', reason: '' }]);
   phase('stopped');
   expect(modeOf(store.state)).toBe('lost');
+});
+
+test('without the action model it runs but never claims to monitor', () => {
+  ready([{ path: 'action.onnx', reason: '' }], true);
+  phase('running');
+  expect(modeOf(store.state)).toBe('lost');
+  expect(notMonitoringReason(store.state)).toContain('Falls are not recognised');
 });
 
 test('what is watched follows the rules of the engine', () => {

@@ -1,7 +1,10 @@
 # How the detector limits were chosen
 
-The detector can draw several boxes around one person. `nms_threshold_` in
-`src/core/detector.h` says how much two boxes may overlap before the weaker one is
+> These numbers are from the earlier YOLO11n detector. For the current one see
+> [models.md](models.md). It kept both limits.
+
+The detector can draw several boxes around one person. `nms_thres` in
+`models/onnx/detector.manifest.json` says how much two boxes may overlap before the weaker one is
 dropped. Too low, and two people who stand close together become one.
 
 ## Measurement

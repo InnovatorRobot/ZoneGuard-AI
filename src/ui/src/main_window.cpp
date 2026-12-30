@@ -180,7 +180,7 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
     // --- Processing pipeline (own worker thread) ---
     pipeline_ = std::make_unique<Pipeline>();
     models_ready_ = pipeline_->loadModels(resolveModelsDir().toStdString());
-    if (models_ready_)
+    if (pipeline_->modelProblems().empty())
     {
         status_label_->setText(tr("Models loaded"));
     }
@@ -192,12 +192,15 @@ MainWindow::MainWindow(QString const& settingsPath, QWidget* parent) :
             problems << QString::fromStdString(path + ": " +
                                                (reason.empty() ? "The file is missing" : reason));
         }
-        model_problem_ =
-            tr("Fall detection is unavailable. These models cannot be used:\n%1\n"
+        missing_models_ =
+            (models_ready_ ? tr("Falls are not recognised, so no alerts will be raised. People are "
+                                "still found and followed.")
+                           : tr("Fall detection is unavailable.")) +
+            tr(" These models cannot be used:\n%1\n"
                "Add the right files, or set ZONEGUARD_MODELS_DIR to their folder, then restart.")
                 .arg(problems.join(QLatin1Char('\n')));
         updateBanner();
-        start_stop_button_->setEnabled(false);
+        start_stop_button_->setEnabled(models_ready_);
         status_label_->setText(tr("Not monitoring: models missing or wrong"));
     }
 
@@ -855,7 +858,7 @@ void MainWindow::updateBanner()
 {
     QStringList problems{};
     for (QString const& problem :
-         {model_problem_, camera_problem_, speed_problem_, settings_problem_, save_problem_})
+         {missing_models_, model_problem_, camera_problem_, speed_problem_, settings_problem_, save_problem_})
     {
         if (!problem.isEmpty())
         {
@@ -866,7 +869,8 @@ void MainWindow::updateBanner()
     problem_banner_->setVisible(!problems.isEmpty());
     setStyleProperty(*problem_banner_,
                      "critical",
-                     !model_problem_.isEmpty() || !camera_problem_.isEmpty());
+                     !missing_models_.isEmpty() || !model_problem_.isEmpty() ||
+                         !camera_problem_.isEmpty());
     updateStatus();
 }
 
@@ -880,7 +884,7 @@ void MainWindow::updateStatus()
     // A shape and words as well as a colour, for people who see colours differently.
     QString text{};
     char const* state{"idle"};
-    if (!model_problem_.isEmpty() || !camera_problem_.isEmpty())
+    if (!missing_models_.isEmpty() || !model_problem_.isEmpty() || !camera_problem_.isEmpty())
     {
         text  = tr("\u25B2 Not monitoring");
         state = "problem";

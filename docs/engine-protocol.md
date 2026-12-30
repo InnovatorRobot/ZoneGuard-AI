@@ -40,7 +40,7 @@ pictures; `J` messages always arrive, in order.
 
 | `type` | Fields |
 | --- | --- |
-| `ready` | `protocol`, `modelProblems` (list of `path` and `reason`, which is empty when the file is missing). Always the first message. |
+| `ready` | `protocol`, `modelProblems` (list of `path` and `reason`, which is empty when the file is missing), `canStart` (false when people cannot be found; with problems and `canStart`, only falls are not recognised). Always the first message. |
 | `settings` | `settings`: `cooldownSeconds`, `sound`, `desktop`, `confirmMs`, `lyingAlertMs`, `minFallScore`, `minLyingScore` |
 | `state` | `phase` (`stopped`, `connecting`, `running`), `source`, `sourceKey`, `zones`, `error`, `ended` (a video file is finished) |
 | `zones` | `zones` as they are used now, `problem` (why the last change was refused) |

@@ -94,6 +94,8 @@ add_library(zoneguard_core STATIC
     src/core/pipeline.h
     src/core/session.h
     src/core/manifest.h
+    src/core/boxes.h
+    src/core/planes.h
     src/core/src/manifest.cpp
     src/core/src/session.cpp
     src/core/src/detector.cpp

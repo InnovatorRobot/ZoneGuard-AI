@@ -59,7 +59,8 @@ class ModelSettings : public ::testing::Test
     std::string reason()
     {
         Pipeline pipeline{};
-        if (pipeline.loadModels(folder_.string()))
+        pipeline.loadModels(folder_.string());
+        if (pipeline.modelProblems().empty())
         {
             return "accepted";
         }
@@ -86,16 +87,16 @@ TEST_F(ModelSettings, WithoutManifestsTheBuiltInOnesAreUsed)
                   folder_ / "detector.onnx",
                   fs::copy_options::overwrite_existing);
     EXPECT_EQ(reason(),
-              "The input \"crops\" of the model has the size any x 3 x 224 x 160, but the "
-              "built-in description says 1 x 3 x 384 x 384");
+              "The input \"input\" of the model has the size any x 3 x 256 x 192, but the "
+              "built-in description says 1 x 3 x 416 x 416");
 }
 
 TEST_F(ModelSettings, AModelOfAnotherSizeIsRejected)
 {
-    change("detector", "384,", "640,");  // the first one is the height
+    change("detector", "416,", "640,");  // the first one is the height
     EXPECT_EQ(reason(),
-              "The input \"image\" of the model has the size 1 x 3 x 384 x 384, but "
-              "detector.manifest.json says 1 x 3 x 640 x 384");
+              "The input \"images\" of the model has the size 1 x 3 x 416 x 416, but "
+              "detector.manifest.json says 1 x 3 x 640 x 416");
 }
 
 TEST_F(ModelSettings, SwappedModelsAreRejected)

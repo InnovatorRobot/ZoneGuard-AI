@@ -2,41 +2,42 @@
   "name": "pose",
   "task": "pose_estimation",
   "onnx_file": "pose.onnx",
-  "backbone": "resnet50",
+  "architecture": "RTMPose-s",
+  "source": "https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose",
   "inputs": [
     {
-      "name": "crops",
+      "name": "input",
       "shape": [
         "num_persons",
         3,
-        224,
-        160
+        256,
+        192
       ],
       "layout": "NCHW",
       "dtype": "float32",
-      "preprocessing": {
-        "crop": "crop_dets: expand each detection box, crop, resize",
-        "input_height": 224,
-        "input_width": 160,
-        "scale": "divide by 255 (ToTensor)"
-      }
+      "preprocessing": "person with 25 % space around, RGB, ImageNet mean and spread"
     }
   ],
   "outputs": [
     {
-      "name": "heatmaps",
+      "name": "simcc_x",
       "shape": [
         "num_persons",
         17,
-        56,
-        40
-      ],
-      "layout": "NCHW",
-      "description": "per-joint confidence heatmaps"
+        384
+      ]
+    },
+    {
+      "name": "simcc_y",
+      "shape": [
+        "num_persons",
+        17,
+        512
+      ]
     }
   ],
   "postprocessing": {
-    "keep_channels": [
+    "keep_joints": [
       0,
       5,
       6,
@@ -51,8 +52,7 @@
       15,
       16
     ],
-    "keep_note": "drop eyes/ears -> 13 joints; runtime later appends a neck node (midpoint of shoulders) -> 14 graph nodes",
-    "decode": "getPrediction: argmax heatmap -> (x, y) + score, map to image coords via crop boxes (pt1, pt2)"
-  },
-  "opset": 12
+    "keep_note": "COCO joints without eyes and ears; the app adds the neck between the shoulders",
+    "min_person_score": 0.25
+  }
 }

@@ -129,13 +129,28 @@ try {
     await app.close();
   });
 
+  await step('without the fall model it starts, but says that falls are not recognised', async () => {
+    const models = join(folder, 'no-action');
+    cpSync(resolve(root, '../tests/data/clean'), models, { recursive: true });
+    rmSync(join(models, 'action.onnx'));
+    await open(models);
+    await text('Falls are not recognised yet');
+    await shot('no-action-start');
+    await start(long);
+    await text('the action model is missing');
+    await mode('lost');
+    await page.waitForTimeout(1500);
+    await shot('no-action');
+    await app.close();
+  });
+
   await step('a model that does not fit is explained', async () => {
     const models = join(folder, 'swapped');
     cpSync(resolve(root, '../tests/data/clean'), models, { recursive: true });
     cpSync(join(models, 'pose.onnx'), join(models, 'detector.onnx'));
     await open(models);
     await mode('lost');
-    await text('the built-in description says 1 x 3 x 384 x 384');
+    await text('detector.manifest.json says 1 x 3 x 416 x 416');
     assert(await button('Start').isDisabled());
     await shot('wrong-model');
     await app.close();

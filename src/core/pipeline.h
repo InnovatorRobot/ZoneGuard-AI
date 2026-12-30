@@ -63,7 +63,12 @@ class Pipeline
     Pipeline(Pipeline const&)            = delete;
     Pipeline& operator=(Pipeline const&) = delete;
 
-    /** Load models. `modelsDir` holds detector.onnx etc. Only before start(). */
+    /**
+     * Load models. `modelsDir` holds detector.onnx etc. Only before start().
+     *
+     * Returns whether people can be found and followed. Without the action model
+     * this still works, but falls are not recognised: see modelProblems().
+     */
     bool loadModels(std::string const& modelsDir);
 
     struct ModelProblem

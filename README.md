@@ -38,10 +38,16 @@ sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
 
 Open **ZoneGuard** from the list of apps.
 
-The three detection models are not included in the package or in this repository
-yet ([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). [Export them](tools/export/README.md) and put them where
-[desktop/README.md](desktop/README.md#install-it-ubuntu-2404) says. Without them the
-app opens, but can't start monitoring.
+The models are not included. From this repository, download the two that find people and
+their joints (42 MB):
+
+```bash
+python3 tools/get_models.py
+```
+
+**The model that recognises falls is not available yet**
+([#1](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/1)). Until then ZoneGuard finds and
+follows people but raises no alerts. More in [docs/models.md](docs/models.md).
 
 ## Two apps
 
@@ -55,19 +61,18 @@ one is ready. Don't run both at once: they share one settings file.
 
 ## How it works
 
-ZoneGuard builds on the original `Human-Falling-Detect-Tracks` project (person
-detection → AlphaPose skeleton → ST-GCN action recognition), ported to C++ and ONNX
-Runtime. The person detector is a YOLO11n, fine-tuned on rotated pictures of people so
-that it also finds people who are lying down.
+ZoneGuard follows the steps of the original `Human-Falling-Detect-Tracks` project (find
+people, find their joints, recognise the action) in C++ with ONNX Runtime. It also
+searches a turned copy of each picture, to find people who are lying down.
 
 ```
 Camera / Video / RTSP
         │
         ▼
-  Person detector  (YOLO11n one-class, fine-tuned)
+  Person detector  (YOLOX, also on a turned copy)
         │
         ▼
-  Pose estimator   (AlphaPose SPPE FastPose)  → 13 keypoints + neck
+  Pose estimator   (RTMPose)  → 13 keypoints + neck
         │
         ▼
   Tracker          (expected position, 1.2 s of poses per person)
@@ -296,10 +301,9 @@ thread checks, clang-tidy, Python lint and the tests of the Electron app (`.gith
 
 ## Troubleshooting
 
-- **"Fall detection is unavailable"**: the app needs `detector.onnx`, `pose.onnx`
-  and `action.onnx`. They are not included in this repository yet (see issue #1);
-  export them with [tools/export](tools/export/README.md). Start stays disabled until all
-  three load. The message says for each model whether its file is missing or why it does
+- **"Fall detection is unavailable"**: the app needs `detector.onnx` and `pose.onnx`.
+  Get them with `python3 tools/get_models.py models/onnx` (for the Qt app; without the
+  folder for the installed app). Start stays disabled until both load. The message says for each model whether its file is missing or why it does
   not fit. Keep the `*.manifest.json` of a model beside it: it holds the sizes, limits and
   class names.
 
@@ -335,8 +339,8 @@ ZoneGuard-AI/
 ├── src/
 │   ├── main.cpp
 │   ├── core/
-│   │   ├── detector.*      # ONNX Runtime YOLO11n one-class person detector
-│   │   ├── pose_estimator.* # ONNX Runtime AlphaPose SPPE FastPose stage
+│   │   ├── detector.*      # finds people (YOLOX)
+│   │   ├── pose_estimator.* # finds their joints (RTMPose)
 │   │   ├── tracker.*       # gives everybody a number and keeps their poses
 │   │   ├── box_motion.*    # where a person will be next (Kalman filter)
 │   │   ├── pairing.*       # who is who in the next frame
@@ -361,6 +365,7 @@ ZoneGuard-AI/
 │       └── main_window.*   # controls + status bar
 ├── desktop/                # the new app (Electron), see desktop/README.md
 ├── docs/engine-protocol.md # how the interface and the engine talk
-├── models/onnx/            # exported ONNX models + manifests
+├── models/onnx/            # descriptions (manifests) of the models
+├── tools/get_models.py     # downloads the models
 ├── tools/export/           # train and export the models, see its README.md
 ```

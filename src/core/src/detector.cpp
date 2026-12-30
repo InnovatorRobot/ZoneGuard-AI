@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <utility>
 
+#include "core/boxes.h"
+#include "core/planes.h"
 #include "core/session.h"
 
 namespace ZoneGuardAI
@@ -15,22 +18,23 @@ namespace Core
 {
 namespace
 {
-// IoU with the +1 pixel convention used by Detection/Utils.bbox_iou.
-float boxIou(Detection const& lhs, Detection const& rhs)
+// Side lengths, in pixels of the input, of the grid cells the model looks at.
+constexpr std::array<std::int32_t, 3> kCellSizes{8, 16, 32};
+
+// Each cell reports x, y, width, height, certainty, then one score per class.
+constexpr std::int64_t kBoxValues{5};
+
+// The grey the model was trained with around the picture.
+constexpr double kPadding{114.0};
+
+std::int64_t cellCount(std::int64_t inputSize)
 {
-    float const ix1{std::max(lhs.x1, rhs.x1)};
-    float const iy1{std::max(lhs.y1, rhs.y1)};
-    float const ix2{std::min(lhs.x2, rhs.x2)};
-    float const iy2{std::min(lhs.y2, rhs.y2)};
-
-    float const intersectionW{std::max(0.0F, ix2 - ix1 + 1.0F)};
-    float const intersectionH{std::max(0.0F, iy2 - iy1 + 1.0F)};
-    float const intersection{intersectionW * intersectionH};
-
-    float const lhsArea{(lhs.x2 - lhs.x1 + 1.0F) * (lhs.y2 - lhs.y1 + 1.0F)};
-    float const rhsArea{(rhs.x2 - rhs.x1 + 1.0F) * (rhs.y2 - rhs.y1 + 1.0F)};
-
-    return intersection / (lhsArea + rhsArea - intersection + 1e-16F);
+    std::int64_t count{0};
+    for (std::int32_t const cell : kCellSizes)
+    {
+        count += (inputSize / cell) * (inputSize / cell);
+    }
+    return count;
 }
 
 // Keeps the best box of each group of overlapping boxes. Boxes are not averaged:
@@ -45,7 +49,7 @@ Detections nonMaxSuppression(Detections candidates, float nmsThreshold)
     for (Detection const& candidate : candidates)
     {
         if (std::none_of(kept.begin(), kept.end(), [&](Detection const& better) {
-                return boxIou(better, candidate) > nmsThreshold;
+                return boxOverlap(better, candidate) > nmsThreshold;
             }))
         {
             kept.push_back(candidate);
@@ -77,59 +81,29 @@ void Detector::load(std::string const& onnxPath)
     auto session = openModel(env_, onnxPath, session_options_, manifest);
 
     Manifest::Shape const input{manifest.inputShape(0)};
-    if (!sameShape(input, {1, 3, -1, -1}) || input[2] < 32 || input[2] != input[3])
+    std::int32_t const largestCell{kCellSizes.back()};
+    if (!sameShape(input, {1, 3, -1, -1}) || input[2] < largestCell || input[2] != input[3] ||
+        input[2] % largestCell != 0)
     {
         manifest.fail("must describe one square picture as input, not " + describe(input));
     }
+    std::int32_t const personClass{manifest.integer("postprocessing.person_class", 0, 10000)};
     Manifest::Shape const output{manifest.outputShape(0)};
-    if (!sameShape(output, {1, -1, 6}))
+    if (!sameShape(output, {1, cellCount(input[2]), -1}) || output[2] <= kBoxValues + personClass)
     {
-        manifest.fail("must describe six values per box as output, not " + describe(output));
+        manifest.fail("must describe the boxes of a YOLOX model as output, not " +
+                      describe(output));
     }
-    input_size_     = static_cast<std::int32_t>(input[2]);
     conf_threshold_ = static_cast<float>(manifest.number("postprocessing.conf_thres", 0.0, 1.0));
     nms_threshold_  = static_cast<float>(manifest.number("postprocessing.nms_thres", 0.0, 1.0));
-    expand_pixels_  = manifest.integer("postprocessing.expand_bb", 0, 1000);
+    also_turned_    = manifest.integer("postprocessing.also_turned", 0, 1) == 1;
+    input_size_     = static_cast<std::int32_t>(input[2]);
+    person_class_   = personClass;
 
     Ort::AllocatorWithDefaultOptions allocator{};
     input_name_  = session->GetInputNameAllocated(0, allocator).get();
     output_name_ = session->GetOutputNameAllocated(0, allocator).get();
     session_     = std::move(session);
-}
-
-cv::Mat Detector::resizePadding(cv::Mat const& bgr, float& scale) const
-{
-    std::int32_t const height{bgr.rows};
-    std::int32_t const width{bgr.cols};
-    float const resizeRatio{static_cast<float>(input_size_) /
-                            static_cast<float>(std::max(height, width))};
-
-    std::int32_t const newWidth{static_cast<std::int32_t>(static_cast<float>(width) * resizeRatio)};
-    std::int32_t const newHeight{
-        static_cast<std::int32_t>(static_cast<float>(height) * resizeRatio)};
-
-    cv::Mat resized{};
-    cv::resize(bgr, resized, cv::Size(newWidth, newHeight));
-
-    std::int32_t const deltaWidth{input_size_ - newWidth};
-    std::int32_t const deltaHeight{input_size_ - newHeight};
-    std::int32_t const top{deltaHeight / 2};
-    std::int32_t const bottom{deltaHeight - top};
-    std::int32_t const left{deltaWidth / 2};
-    std::int32_t const right{deltaWidth - left};
-
-    cv::Mat padded{};
-    cv::copyMakeBorder(resized,
-                       padded,
-                       top,
-                       bottom,
-                       left,
-                       right,
-                       cv::BORDER_CONSTANT,
-                       cv::Scalar(0, 0, 0));
-
-    scale = resizeRatio;
-    return padded;
 }
 
 Detections Detector::detect(cv::Mat const& bgr)
@@ -140,122 +114,101 @@ Detections Detector::detect(cv::Mat const& bgr)
         return {};
     }
 
-    std::int32_t const originalHeight{bgr.rows};
-    std::int32_t const originalWidth{bgr.cols};
-
-    // --- Preprocess: resize+pad -> RGB -> [0,1] -> NCHW ----------------------
-    float resizeScale{1.0F};
-    cv::Mat padded{resizePadding(bgr, resizeScale)};
-
-    std::int32_t const side{input_size_};
-    std::size_t const channelStride{static_cast<std::size_t>(side) *
-                                    static_cast<std::size_t>(side)};
-    std::vector<float> input(static_cast<std::size_t>(3) * channelStride);
-    // Fill in CHW order with R, G, B channels normalized to [0,1].
-    for (std::int32_t y{0}; y < side; ++y)
+    Detections found{};
+    look(bgr, found);
+    if (also_turned_ && !last_run_failed_)
     {
-        cv::Vec3b const* const row{padded.ptr<cv::Vec3b>(y)};
-        for (std::int32_t x{0}; x < side; ++x)
+        // Left and right take turns to save time. The tracker keeps people meanwhile.
+        turn_clockwise_ = !turn_clockwise_;
+        cv::Mat turned{};
+        cv::rotate(bgr,
+                   turned,
+                   turn_clockwise_ ? cv::ROTATE_90_CLOCKWISE : cv::ROTATE_90_COUNTERCLOCKWISE);
+        Detections lying{};
+        look(turned, lying);
+        float const width{static_cast<float>(bgr.cols)};
+        float const height{static_cast<float>(bgr.rows)};
+        for (Detection const& box : lying)
         {
-            cv::Vec3b const& pixel{row[x]};
-            std::size_t const index{static_cast<std::size_t>(y) * static_cast<std::size_t>(side) +
-                                    static_cast<std::size_t>(x)};
-            input[0U * channelStride + index] = pixel[2] / 255.0F;
-            input[1U * channelStride + index] = pixel[1] / 255.0F;
-            input[2U * channelStride + index] = pixel[0] / 255.0F;
+            found.push_back(
+                turn_clockwise_
+                    ? Detection{box.y1, height - box.x2, box.y2, height - box.x1, box.score}
+                    : Detection{width - box.y2, box.x1, width - box.y1, box.x2, box.score});
         }
     }
+    return nonMaxSuppression(std::move(found), nms_threshold_);
+}
 
-    std::array<std::int64_t, 4> const inputShape{1,
-                                                 3,
-                                                 static_cast<std::int64_t>(side),
-                                                 static_cast<std::int64_t>(side)};
+void Detector::look(cv::Mat const& bgr, Detections& found)
+{
+    // Scale the picture into the upper left corner and fill the rest.
+    float const scale{static_cast<float>(input_size_) /
+                      static_cast<float>(std::max(bgr.cols, bgr.rows))};
+    cv::Size const size{std::max(1, static_cast<int>(static_cast<float>(bgr.cols) * scale)),
+                        std::max(1, static_cast<int>(static_cast<float>(bgr.rows) * scale))};
+    cv::Mat picture(input_size_, input_size_, CV_8UC3, cv::Scalar::all(kPadding));
+    cv::resize(bgr, picture(cv::Rect{cv::Point{}, size}), size);
 
-    Ort::MemoryInfo memory_info{Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)};
-    Ort::Value input_tensor{Ort::Value::CreateTensor<float>(memory_info,
-                                                            input.data(),
-                                                            input.size(),
-                                                            inputShape.data(),
-                                                            inputShape.size())};
-
-    // --- Inference -----------------------------------------------------------
-    char const* const inputNames[]{input_name_.c_str()};
-    char const* const outputNames[]{output_name_.c_str()};
-
+    // The model takes the plain pixel values, blue first, one plane per colour.
+    picture.convertTo(picture, CV_32FC3);
+    std::vector<float> pixels{toPlanes(picture)};
+    std::array<std::int64_t, 4> const inputShape{1, 3, input_size_, input_size_};
+    Ort::MemoryInfo const memory{Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)};
+    Ort::Value const input{Ort::Value::CreateTensor<float>(memory,
+                                                           pixels.data(),
+                                                           pixels.size(),
+                                                           inputShape.data(),
+                                                           inputShape.size())};
+    char const* const inputName{input_name_.c_str()};
+    char const* const outputName{output_name_.c_str()};
     std::vector<Ort::Value> outputs{};
     try
     {
-        outputs =
-            session_->Run(Ort::RunOptions{nullptr}, inputNames, &input_tensor, 1, outputNames, 1);
+        outputs = session_->Run(Ort::RunOptions{nullptr}, &inputName, &input, 1, &outputName, 1);
     }
     catch (Ort::Exception const& error)
     {
         std::cerr << "[Detector] Inference failed: " << error.what() << std::endl;
         last_run_failed_ = true;
-        return {};
+        return;
     }
 
-    float const* const outputData{outputs.front().GetTensorData<float>()};
-    std::vector<std::int64_t> const outputShape{
-        outputs.front().GetTensorTypeAndShapeInfo().GetShape()};
-    // Expected [1, N, 6] = cx, cy, w, h, obj_conf, class_conf.
-    if (outputShape.size() != 3U || outputShape[2] < 6)
+    std::vector<std::int64_t> const shape{outputs.front().GetTensorTypeAndShapeInfo().GetShape()};
+    if (shape.size() != 3U || shape[1] != cellCount(input_size_) ||
+        shape[2] <= kBoxValues + person_class_)
     {
         last_run_failed_ = true;
-        return {};
+        return;
     }
-    std::int64_t const numBoxes{outputShape[1]};
-    std::int64_t const stride{outputShape[2]};
 
-    // --- Confidence filter + xywh->xyxy --------------------------------------
-    Detections candidates{};
-    candidates.reserve(static_cast<std::size_t>(numBoxes));
-    for (std::int64_t boxIndex{0}; boxIndex < numBoxes; ++boxIndex)
+    // Positions are relative to the cell; sizes are logarithms.
+    float const right{static_cast<float>(bgr.cols)};
+    float const bottom{static_cast<float>(bgr.rows)};
+    float const* values{outputs.front().GetTensorData<float>()};
+    for (std::int32_t const cell : kCellSizes)
     {
-        float const* const box{outputData + boxIndex * stride};
-        float const objectness{box[4]};
-        if (objectness < conf_threshold_)
+        float const cellSize{static_cast<float>(cell)};
+        for (std::int32_t row{0}; row < input_size_ / cell; ++row)
         {
-            continue;
+            for (std::int32_t column{0}; column < input_size_ / cell; ++column)
+            {
+                float const score{values[4] * values[kBoxValues + person_class_]};
+                if (score >= conf_threshold_)
+                {
+                    float const x{(values[0] + static_cast<float>(column)) * cellSize};
+                    float const y{(values[1] + static_cast<float>(row)) * cellSize};
+                    float const halfWidth{std::exp(values[2]) * cellSize * 0.5F};
+                    float const halfHeight{std::exp(values[3]) * cellSize * 0.5F};
+                    found.push_back({std::clamp((x - halfWidth) / scale, 0.0F, right),
+                                     std::clamp((y - halfHeight) / scale, 0.0F, bottom),
+                                     std::clamp((x + halfWidth) / scale, 0.0F, right),
+                                     std::clamp((y + halfHeight) / scale, 0.0F, bottom),
+                                     score});
+                }
+                values += shape[2];
+            }
         }
-        float const classConfidence{box[5]};
-        float const centerX{box[0]};
-        float const centerY{box[1]};
-        float const boxWidth{box[2]};
-        float const boxHeight{box[3]};
-        candidates.push_back(Detection{centerX - boxWidth / 2.0F,
-                                       centerY - boxHeight / 2.0F,
-                                       centerX + boxWidth / 2.0F,
-                                       centerY + boxHeight / 2.0F,
-                                       objectness * classConfidence});
     }
-    if (candidates.empty())
-    {
-        return {};
-    }
-
-    Detections kept{nonMaxSuppression(std::move(candidates), nms_threshold_)};
-
-    // --- Rescale boxes back to original frame + expand + clamp ---------------
-    float const padX{(static_cast<float>(side) - resizeScale * static_cast<float>(originalWidth)) /
-                     2.0F};
-    float const padY{(static_cast<float>(side) - resizeScale * static_cast<float>(originalHeight)) /
-                     2.0F};
-    for (Detection& detection : kept)
-    {
-        detection.x1 = (detection.x1 - padX) / resizeScale;
-        detection.x2 = (detection.x2 - padX) / resizeScale;
-        detection.y1 = (detection.y1 - padY) / resizeScale;
-        detection.y2 = (detection.y2 - padY) / resizeScale;
-
-        detection.x1 = std::max(0.0F, detection.x1 - static_cast<float>(expand_pixels_));
-        detection.y1 = std::max(0.0F, detection.y1 - static_cast<float>(expand_pixels_));
-        detection.x2 = std::min(static_cast<float>(originalWidth),
-                                detection.x2 + static_cast<float>(expand_pixels_));
-        detection.y2 = std::min(static_cast<float>(originalHeight),
-                                detection.y2 + static_cast<float>(expand_pixels_));
-    }
-    return kept;
 }
 
 }  // namespace Core

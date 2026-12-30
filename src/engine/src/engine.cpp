@@ -175,6 +175,7 @@ Engine::Engine(MessageWriter::Sink sink,
     }
     QJsonObject ready{typed("ready")};
     ready.insert(QStringLiteral("protocol"), kProtocolVersion);
+    ready.insert(QStringLiteral("canStart"), models_ready_);
     ready.insert(QStringLiteral("modelProblems"), problems);
     writer_.send(ready);
     sendSettings();
