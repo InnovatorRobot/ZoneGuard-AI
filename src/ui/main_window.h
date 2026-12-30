@@ -179,6 +179,7 @@ class MainWindow : public QMainWindow
     std::int32_t next_zone_id_{1};
     bool models_ready_{false};
     // Reasons why falls cannot be detected right now; empty when all is well.
+    QString missing_models_{};  // stays until the app is restarted
     QString model_problem_{};
     QString camera_problem_{};
     QString speed_problem_{};

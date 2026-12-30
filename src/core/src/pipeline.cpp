@@ -26,12 +26,6 @@ namespace
 {
 constexpr float kPoseDrawThreshold{0.05F};
 
-// Minimum mean keypoint score for a tracker-predicted box to count as a
-// measurement. Below this the pose model is most likely looking at background.
-// Kept low on purpose: the detector often misses people for many seconds,
-// above all once they are on the floor, and then only the pose keeps the track.
-constexpr float kMinPredictedPoseScore{0.2F};
-
 // Failed frames in a row before a model is reported as not working.
 constexpr std::int32_t kMaxFailedFrames{5};
 
@@ -243,7 +237,7 @@ bool Pipeline::loadModels(std::string const& modelsDir)
     pose_loaded_     = load(pose_estimator_, "pose.onnx");
     action_loaded_   = load(action_recognizer_, "action.onnx");
     tracker_         = makeTracker();
-    return model_problems_.empty();
+    return detector_loaded_ && pose_loaded_;
 }
 
 void Pipeline::start()
@@ -639,7 +633,10 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             {
                 // Without this check an empty scene would feed a track its own
                 // prediction forever after the person has left.
-                if (detections[i].predicted && poses[i].meanScore < kMinPredictedPoseScore)
+                // The limit is low on purpose: the detector often misses people for many
+                // seconds, above all on the floor, and only the pose keeps the track.
+                if (detections[i].predicted &&
+                    poses[i].meanScore < pose_estimator_.minPersonScore())
                 {
                     continue;
                 }
@@ -717,7 +714,7 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 std::vector<ZoneMonitor::Area> const& areas{coverage.areas};
 
                 // Per-track action label, until a full pose window is buffered.
-                std::string actionLabel{"pending.."};
+                std::string actionLabel{action_loaded_ ? "pending.." : ""};
                 cv::Scalar actionColor{kGreen};
                 FallFilter::Status fall{};
                 if (action.failed || action.valid)

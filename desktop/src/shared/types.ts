@@ -47,7 +47,7 @@ export interface ModelProblem {
 }
 
 export type EngineMessage =
-  | { type: 'ready'; protocol: number; modelProblems: ModelProblem[] }
+  | { type: 'ready'; protocol: number; canStart: boolean; modelProblems: ModelProblem[] }
   | { type: 'alive' }
   | {
       type: 'state';
@@ -129,6 +129,8 @@ export type ThemeChoice = 'auto' | 'dark' | 'light';
 export interface AppState {
   /** Whether the background program works. */
   engine: 'starting' | 'ready' | 'restarting' | 'failed';
+  /** Whether people can be found, even if falls are not recognised. */
+  canStart: boolean;
   modelProblems: ModelProblem[];
   phase: Phase;
   source: string;

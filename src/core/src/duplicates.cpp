@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstddef>
 
+#include "core/boxes.h"
+
 namespace ZoneGuardAI
 {
 namespace Core
@@ -19,22 +21,6 @@ constexpr float kSamePoseDistance{0.1F};
 
 constexpr float kMinJointScore{0.05F};
 constexpr std::size_t kMinSharedJoints{5U};
-
-template <typename Box>
-float area(Box const& input)
-{
-    return std::max(0.0F, input.x2 - input.x1) * std::max(0.0F, input.y2 - input.y1);
-}
-
-template <typename Box>
-float boxOverlap(Box const& lhs, Box const& rhs)
-{
-    float const width{std::min(lhs.x2, rhs.x2) - std::max(lhs.x1, rhs.x1)};
-    float const height{std::min(lhs.y2, rhs.y2) - std::max(lhs.y1, rhs.y1)};
-    float const intersection{std::max(0.0F, width) * std::max(0.0F, height)};
-    float const joined{area(lhs) + area(rhs) - intersection};
-    return joined > 0.0F ? intersection / joined : 0.0F;
-}
 
 bool samePerson(TrackInput const& lhs, TrackInput const& rhs)
 {

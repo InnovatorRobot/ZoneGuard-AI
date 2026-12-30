@@ -1,7 +1,7 @@
 #ifndef ZoneGuardAI_CORE_POSE_ESTIMATOR_H_
 #define ZoneGuardAI_CORE_POSE_ESTIMATOR_H_
 
-#include <cstddef>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -17,15 +17,11 @@ namespace ZoneGuardAI
 namespace Core
 {
 /**
- * AlphaPose SPPE FastPose ONNX inference wrapper.
+ * Finds the joints of each detected person with an RTMPose model on ONNX Runtime.
  *
- * Reproduces the reference runtime flow for Part 4:
- *   - expand detection boxes,
- *   - affine crop to (224x160), BGR/[0,1], channel mean shift,
- *   - run ONNX -> heatmaps,
- *   - keep channels [0] + [5:], argmax decode,
- *   - map keypoints back to original-frame coordinates,
- *   - append neck node (midpoint of shoulders).
+ * Everybody is cut out with some space around them. For each joint the model reports
+ * two rows of scores, one along the width and one along the height of the cut-out;
+ * the joint is where both are highest.
  */
 class PoseEstimator
 {
@@ -43,51 +39,35 @@ class PoseEstimator
     void load(std::string const& onnxPath);
     bool isLoaded() const { return session_ != nullptr; }
 
-    /** Returns one pose per detection (empty pose when decode is unavailable). */
+    /**
+     * Returns one pose per detection: the joints the manifest keeps, then the neck
+     * between the shoulders. A pose is empty when the model fails.
+     */
     Poses estimate(cv::Mat const& bgr, Detections const& detections);
+
+    /**
+     * The lowest mean score that still means "a person is here". Below it, the model is
+     * most likely looking at the background.
+     */
+    float minPersonScore() const { return min_person_score_; }
 
     /** True when the last call failed inside the model (not just "found nobody"). */
     bool lastRunFailed() const { return last_run_failed_; }
 
  private:
-    struct CropRegion
-    {
-        float x1{0.0F};
-        float y1{0.0F};
-        float x2{0.0F};
-        float y2{0.0F};
-    };
-
-    bool buildInput(cv::Mat const& bgr,
-                    Detections const& detections,
-                    std::vector<float>& input,
-                    std::vector<CropRegion>& cropRegions,
-                    std::vector<std::size_t>& detectionIndices) const;
-
-    Pose decodeOne(float const* heatmaps,
-                   CropRegion const& cropRegion,
-                   std::int64_t heatmapChannels,
-                   std::int64_t heatmapHeight,
-                   std::int64_t heatmapWidth) const;
-
-    PoseKeypoint transformBoxInvert(float x,
-                                    float y,
-                                    float score,
-                                    CropRegion const& cropRegion,
-                                    std::int64_t heatmapHeight) const;
-
     Ort::Env env_;
     Ort::SessionOptions session_options_;
     std::unique_ptr<Ort::Session> session_;
     bool last_run_failed_{false};
 
     std::string input_name_;
-    std::string output_name_;
+    std::array<std::string, 2> output_names_;
 
     // From the manifest.
-    std::int32_t input_height_{0};
-    std::int32_t input_width_{0};
-    std::vector<std::int32_t> keep_channels_{};
+    cv::Size input_size_{};
+    std::int64_t joint_count_{0};
+    std::vector<std::int32_t> keep_joints_{};
+    float min_person_score_{0.0F};
 };
 
 }  // namespace Core

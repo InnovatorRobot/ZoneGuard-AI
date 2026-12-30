@@ -15,15 +15,14 @@ namespace ZoneGuardAI
 namespace Core
 {
 /**
- * One-class person detector (a fine-tuned YOLO11n) running on ONNX Runtime.
+ * Finds people with a YOLOX model on ONNX Runtime.
  *
- *   - resizes the BGR frame to a square `inputSize`, padding the rest,
- *   - BGR->RGB, scale to [0,1], NCHW float input,
- *   - run the ONNX graph -> raw [cx,cy,w,h,obj,cls] candidates,
- *   - confidence filter + non-maximum suppression (keeps the best box),
- *   - rescale boxes back to the original frame and expand slightly.
+ * The picture is scaled to fit into the upper left corner of the square input; the
+ * rest is grey. The model looks at a grid of cells, in three sizes, and reports for
+ * each cell a box, how certain it is that there is something, and what it is.
  *
- * The Detector is intentionally Qt-free so the vision core stays reusable.
+ * Such models mostly learned from people who stand or sit and miss most who lie down.
+ * With `also_turned` in the manifest, a turned copy of the picture is searched too.
  */
 class Detector
 {
@@ -42,21 +41,15 @@ class Detector
 
     bool isLoaded() const { return session_ != nullptr; }
 
-    /** Detect persons in a BGR frame; boxes are in original-frame coords. */
+    /** Detect people in a BGR frame; boxes are in original-frame coords. */
     Detections detect(cv::Mat const& bgr);
 
     /** True when the last call failed inside the model (not just "found nobody"). */
     bool lastRunFailed() const { return last_run_failed_; }
 
-    // --- Tunable parameters, set by `load` ---------
-    void setConfThreshold(float threshold) { conf_threshold_ = threshold; }
-    void setNmsThreshold(float threshold) { nms_threshold_ = threshold; }
-    void setExpand(std::int32_t expandPixels) { expand_pixels_ = expandPixels; }
-
-    std::int32_t inputSize() const { return input_size_; }
-
  private:
-    cv::Mat resizePadding(cv::Mat const& bgr, float& scale) const;
+    /** Adds the people in `bgr` to `found`. */
+    void look(cv::Mat const& bgr, Detections& found);
 
     Ort::Env env_;
     Ort::SessionOptions session_options_;
@@ -68,9 +61,12 @@ class Detector
 
     // From the manifest.
     std::int32_t input_size_{0};
+    std::int32_t person_class_{0};
     float conf_threshold_{0.0F};
     float nms_threshold_{0.0F};
-    std::int32_t expand_pixels_{0};
+    bool also_turned_{false};
+
+    bool turn_clockwise_{false};  // the direction of the last turned copy
 };
 
 }  // namespace Core

@@ -1,7 +1,9 @@
 #include "core/pipeline.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <string>
@@ -20,7 +22,7 @@ using Counts = std::map<std::string, int>;
 
 std::string dataDir(std::string const& name)
 {
-    return std::string{ZONEGUARD_TEST_DATA} + "/" + name;
+    return (std::filesystem::path{ZONEGUARD_TEST_DATA} / name).string();  // or a full path
 }
 
 // Runs the real pipeline on stand-in models: a white frame shows one person in
@@ -340,5 +342,23 @@ TEST(PipelineModels, MissingModelsAreNamed)
     EXPECT_EQ(pipeline.modelProblems().front().reason, "");
     EXPECT_TRUE(pipeline.loadModels(dataDir("clean")));
     EXPECT_TRUE(pipeline.modelProblems().empty());
+}
+
+TEST_F(PipelineTest, PeopleAreFollowedWithoutTheActionModel)
+{
+    std::filesystem::path const folder{std::filesystem::temp_directory_path() /
+                                       "zoneguard-no-action"};
+    std::filesystem::remove_all(folder);
+    std::filesystem::copy(dataDir("clean"), folder);
+    std::filesystem::remove(folder / "action.onnx");
+    std::atomic<int> people{0};
+    pipeline_.setResultCallback([&](cv::Mat const&, auto const& seen, auto const&) {
+        people = static_cast<int>(seen.size());
+    });
+    start(folder.string());
+    ASSERT_EQ(pipeline_.modelProblems().size(), 1U);
+    EXPECT_TRUE(feed(true, 60).empty());
+    EXPECT_EQ(people, 1);
+    std::filesystem::remove_all(folder);
 }
 }  // namespace

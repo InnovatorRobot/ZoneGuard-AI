@@ -5,6 +5,8 @@ people are in view, the longer each picture takes.
 
 ## Measurements
 
+> Measured with the earlier models. The current ones are in [models.md](models.md#speed).
+
 Median milliseconds per picture, with everybody standing in view:
 
 | People | Detector | Pose | Action | Total | Pictures per second | Before |
