@@ -9,7 +9,7 @@ not matter.
 - **Flat:** the ankles are less than one torso below the shoulders, and the back leans
   by more than 30 degrees. With less than 0.3 torsos the back does not matter.
 - **Fall:** flat, and within the last 2.5 seconds the shoulders were at least 1.1 torsos
-  higher. This must be seen for 0.2 seconds (**Confirm a fall after** in Settings).
+  higher. This must be seen for 0.2 seconds (**Time to confirm a fall** in Settings).
 - **Lying:** flat with a lean of more than 50 degrees. Outside a rest area it raises
   "Person on the ground" after 10 seconds.
 
