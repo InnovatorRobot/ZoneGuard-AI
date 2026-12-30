@@ -30,8 +30,9 @@ Measured on [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Huma
 - The first row also counts falls onto a bed. ZoneGuard finds 6 of those 13. The body
   hardly drops, so they look like going to bed.
 - The alert comes about 0.9 seconds after the fall begins; for nine of ten within 1.5.
-- In an experiment, 5 pictures per second found as many falls, with 4 false alarms
-  instead of 2.
+- **The frame rate matters.** At 5 pictures per second, the same limits found 52 of 66
+  falls instead of 59, with 4 false alarms instead of 2 (measured with an earlier test
+  program). An earlier version of this page wrongly said that 5 are as good as 10.
 - Two everyday videos also raised "Person on the ground": push-ups, and somebody asleep
   outside a rest area.
 
