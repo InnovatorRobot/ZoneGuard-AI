@@ -42,6 +42,39 @@ background places count as a person, and about 10 % of turned people are lost.
 On 4 virtual cores of a cloud server, one picture takes about 87 ms to find people,
 turned copy included, and 19 ms for the joints of two people on average.
 
+## Other pose models that were tried
+
+The training data of RTMPose has unclear terms, see [THIRD_PARTY.md](../THIRD_PARTY.md).
+In December 2026 these were compared with it:
+
+**RTMO-s, trained on COCO only**
+([MMPose](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmo), Apache-2.0). It finds
+people and their joints in one step. That leaves COCO as the only data source, which the
+person detector uses too; its photos each have their own terms on Flickr.
+
+Falls to the floor in the videos of [falls.md](falls.md), 10 pictures per second, with
+limits chosen without the person they are tested on:
+
+| | Falls found | False alarms | Time per picture, 1 person |
+|---|---|---|---|
+| **YOLOX and RTMPose** (used now) | 59 of 66 | 7 of 81 | about 80 ms |
+| RTMO, upright and turned copy of each picture | 59 of 66 | 6 of 81 | about 145 ms |
+| RTMO, upright and turned in turns | 55 of 66 | 11 of 81 | about 110 ms, estimated |
+
+- With 416x416 input. The time of RTMO hardly depends on the number of people; that of
+  RTMPose grows by about 8 ms for each.
+- On the computer used here (4 virtual cores), RTMO with both copies stays below the 8
+  pictures per second that ZoneGuard needs. **On a faster one it is a way out of the
+  question about the training data.**
+- MMPose offers this version only as a PyTorch file, so it would have to be converted to
+  ONNX and published by this project.
+
+**BlazePose and MoveNet** (Google, Apache-2.0) were not measured. Their model cards say that
+surveillance is out of scope, and the one of BlazePose also that it is not meant for
+decisions about human life.
+
+**The YOLO pose models of Ultralytics** need AGPL-3.0 or a paid licence.
+
 ## Not known yet
 
 These are photos. Videos of falls in real homes are in [falls.md](falls.md); a camera near
