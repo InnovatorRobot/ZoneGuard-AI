@@ -15,6 +15,7 @@ add_executable(core_tests
     fall_rules_test.cpp
     absence_filter_test.cpp
     entry_filter_test.cpp
+    quiet_scene_test.cpp
     stay_filter_test.cpp
     notification_test.cpp
     tracker_test.cpp

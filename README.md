@@ -34,9 +34,7 @@ accuracy. The alarm sound was added to the recording afterwards.
 ## Install (Ubuntu 24.04)
 
 There is no release to download yet. [Build the package](desktop/README.md#build-the-package),
-or, signed in to GitHub, take the `installer` file from the newest successful
-[CI run](https://github.com/InnovatorRobot/ZoneGuard-AI/actions/workflows/ci.yml) and
-unpack it. Then:
+then install it:
 
 ```bash
 sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
@@ -140,9 +138,10 @@ where you name and remove them.
 - After a restart, **Start all** starts them again. A camera that needs a password has to
   be opened by itself, because passwords are never saved.
 
-Every camera needs computing time. On the 4-core server used for testing, already two
-cameras were at or below the needed 8 pictures per second, see
-[docs/speed.md](docs/speed.md#several-cameras). The app warns when a camera is too slow.
+Every room with people in it needs computing time; empty, quiet rooms need little. The 4-core
+server used for testing manages four quiet cameras, or one room with three people and one
+quiet camera, see [docs/speed.md](docs/speed.md#several-cameras). The app warns when a
+camera is too slow.
 
 ## Alerts and lost cameras
 
@@ -336,8 +335,10 @@ The tests use tiny stand-in models from `tests/data`, so they need no real
 weights. They check the logic, not detection accuracy. GoogleTest is downloaded
 if it is not installed.
 
-GitHub Actions runs these tests on every push with Qt 5 and Qt 6, plus memory and
-thread checks, clang-tidy, Python lint and the tests of the Electron app (`.github/workflows/ci.yml`).
+`.github/workflows/ci.yml` runs these tests with Qt 5 and Qt 6, plus memory and thread
+checks, clang-tidy, Python lint and the tests of the Electron app. It is **switched off at
+the moment**, so run the tests yourself before you change `main`. To switch it on again:
+GitHub → **Actions** → **CI** → **Enable workflow**.
 
 ## Troubleshooting
 
