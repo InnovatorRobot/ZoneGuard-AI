@@ -12,8 +12,8 @@ const api: Api = {
   getState: () => ipcRenderer.invoke('state'),
   onState: (listener) => listen('state', listener),
   onFrame: (listener) => {
-    const stop = listen('frame', (details: Parameters<typeof listener>[0], jpeg: Uint8Array) => {
-      void listener(details, jpeg).finally(() => ipcRenderer.send('frame-done'));
+    const stop = listen('frame', (...frame: Parameters<typeof listener>) => {
+      void listener(...frame).finally(() => ipcRenderer.send('frame-done'));
     });
     // A picture sent before anybody listens would be lost, and nothing would
     // ask for the next one.

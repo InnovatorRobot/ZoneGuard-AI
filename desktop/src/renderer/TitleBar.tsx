@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
-import { coverageOf, describeSource, modeOf, notMonitoringReason } from '../shared/status';
-import type { Alert, AppState, ZoneType } from '../shared/types';
+import { cameraMode, coverageOf, describeSource, modeOf, notMonitoringReason, overview } from '../shared/status';
+import type { Alert, AppState, CameraState, ZoneType } from '../shared/types';
 import { api } from './api';
 import {
   ALERT_ICONS,
@@ -12,6 +12,7 @@ import {
   Maximize2,
   Minus,
   PictureInPicture2,
+  Play,
   SettingsIcon,
   Square,
   TriangleAlert,
@@ -51,15 +52,31 @@ function Message(props: { icon: LucideIcon; title: string; detail: string }) {
   );
 }
 
+/** Names the camera if there are several. */
+function named({ cameras }: AppState, camera: CameraState | undefined, text: string): string {
+  return camera && text && cameras.length > 1 ? `${camera.name}: ${text}` : text;
+}
+
+/** Why a camera is not monitored, for the first one with a reason. */
+function notMonitored(state: AppState): string {
+  const camera = state.cameras.find(notMonitoringReason);
+  return camera ? named(state, camera, notMonitoringReason(camera)) : '';
+}
+
 function alarmDetail(open: Alert[], state: AppState, mini: boolean): string {
   const newest = open[0]!;
   if (mini) return newest.detail.split(', Person')[0]!;
   const more = open.length > 1 ? `, and ${open.length - 1} more` : '';
-  const reason = notMonitoringReason(state);
+  const reason = notMonitored(state);
   return `${newest.detail}, ${moment(newest.time)}${more}${reason ? `. Not monitoring: ${reason}` : ''}`;
 }
 
-function summary(state: AppState): string {
+function summary({ cameras }: AppState): string {
+  if (cameras.length > 1) {
+    const on = cameras.filter((camera) => cameraMode(camera) !== 'stopped').length;
+    return on === cameras.length ? `${on} cameras` : `${on} of ${cameras.length} cameras`;
+  }
+  const state = cameras[0]!;
   const name = describeSource(state.source);
   const on = state.zones.filter((zone) => zone.enabled);
   if (coverageOf(state.zones) === 'zones') {
@@ -86,6 +103,8 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
       {!mini && <span className="summary">{detail}</span>}
     </>
   );
+  const { camera } = overview(state);
+  const reason = camera ? notMonitoringReason(camera) || camera.startError : '';
   switch (modeOf(state)) {
     case 'alarm': {
       const open = state.alerts.filter((alert) => alert.status === 'open');
@@ -101,23 +120,38 @@ function Status({ state, mini }: { state: AppState; mini: boolean }) {
     case 'lost':
       return (
         <Message
-          icon={state.cameraLost ? VideoOff : TriangleAlert}
+          icon={camera?.cameraLost ? VideoOff : TriangleAlert}
           title="Not monitoring"
-          detail={notMonitoringReason(state)}
+          detail={named(state, camera, reason)}
         />
       );
+    case 'partly': {
+      const working = state.cameras.filter(
+        (item) => !['lost', 'stopped', 'connecting'].includes(cameraMode(item)),
+      );
+      return pill(
+        'warning',
+        TriangleAlert,
+        `Monitoring ${working.length} of ${state.cameras.length} cameras`,
+        named(state, camera, reason),
+      );
+    }
     case 'stopped':
       return pill('', Square, 'Stopped', 'Nobody is being monitored');
     case 'connecting':
       return pill('busy', LoaderCircle, 'Connecting…', '');
     case 'zonesOff':
-      return pill('warning', EyeOff, 'All zones off', 'No alerts will be raised');
+      return pill('warning', EyeOff, 'All zones off', named(state, camera, 'No alerts will be raised'));
     case 'slow':
       return pill(
         'warning',
         TriangleAlert,
         'Monitoring, slow video',
-        `Only ${state.slowFps.toFixed(1)} pictures per second, so falls may be missed`,
+        named(
+          state,
+          camera,
+          `Only ${(camera?.slowFps ?? 0).toFixed(1)} pictures per second, so falls may be missed`,
+        ),
       );
     case 'monitoring':
       return pill('good', Eye, 'Monitoring', summary(state));
@@ -133,6 +167,8 @@ export function TitleBar(props: {
 }) {
   const { state, mini = false } = props;
   const mode = modeOf(state);
+  const several = state.cameras.length > 1;
+  const phases = state.cameras.map(({ phase }) => phase);
   const look = mode === 'alarm' || mode === 'lost' ? mode : 'calm';
   return (
     <header className={`title-bar ${look}`} data-mode={mode}>
@@ -162,7 +198,7 @@ export function TitleBar(props: {
         />
       ) : (
         <>
-          {state.phase === 'running' && !props.editing && (
+          {phases.includes('running') && !props.editing && (
             <IconButton
               label="Mini window"
               icon={PictureInPicture2}
@@ -175,8 +211,16 @@ export function TitleBar(props: {
             pressed={props.settingsOpen ?? false}
             onClick={() => props.onSettings?.()}
           />
-          {state.phase !== 'stopped' && (
-            <Button label="Stop" icon={Square} onClick={() => api.send('stop')} />
+          {phases.some((phase) => phase !== 'stopped') ? (
+            <Button
+              label={several ? 'Stop all' : 'Stop'}
+              icon={Square}
+              onClick={() => api.send('stop')}
+            />
+          ) : (
+            several && (
+              <Button label="Start all" icon={Play} kind="primary" onClick={() => api.send('startAll')} />
+            )
           )}
           <div className="window-buttons">
             <IconButton

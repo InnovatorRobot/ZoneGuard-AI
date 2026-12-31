@@ -67,8 +67,11 @@ The engine only builds on Linux for now.
 [docs/engine-protocol.md](../docs/engine-protocol.md) describes how the app and
 the engine talk to each other.
 
-If the engine crashes or hangs, the app says "Not monitoring", starts it again
-and continues with the same camera. After 30 seconds without success it raises an
+Each camera has its own engine, with its own settings file, so a crash of one does not
+stop the others. All follow the settings of the first camera.
+
+If an engine crashes or hangs, the app says that this camera is not monitored, starts it
+again and continues with the same camera. After 30 seconds without success it raises an
 alert.
 
 ## Develop

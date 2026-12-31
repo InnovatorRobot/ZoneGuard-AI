@@ -157,6 +157,33 @@ export function Field(
   );
 }
 
+/** A text that is used when it is complete, not after every key. Empty means the old one. */
+export function NameField(props: {
+  label: string;
+  value: string;
+  action?: ReactNode;
+  onChange: (value: string) => void;
+}) {
+  const { value } = props;
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <Field
+      label={props.label}
+      value={text}
+      maxLength={40}
+      action={props.action}
+      onChange={setText}
+      onBlur={() => {
+        const wanted = text.trim();
+        if (wanted && wanted !== value) props.onChange(wanted);
+        else setText(value);
+      }}
+      onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+    />
+  );
+}
+
 /** A number that is used when it is complete, not after every key. */
 export function NumberField(props: {
   label: string;

@@ -42,6 +42,8 @@ export class Engine {
   constructor(
     private readonly program: string,
     private readonly events: EngineEvents,
+    /** Where this one keeps its settings and zones; the engine knows the usual place. */
+    private readonly settingsPath: string | undefined = undefined,
     private readonly timing: EngineTiming = TIMING,
   ) {
     this.restartDelay = timing.firstRestartMs;
@@ -50,6 +52,9 @@ export class Engine {
   start(): void {
     const child = spawn(this.program, [], {
       // Its log can hold details about the camera, so it is only shown on request.
+      ...(this.settingsPath && {
+        env: { ...process.env, ZONEGUARD_SETTINGS: this.settingsPath },
+      }),
       stdio: ['pipe', 'pipe', process.env['ZONEGUARD_LOG'] ? 'inherit' : 'ignore'],
     });
     this.child = child;

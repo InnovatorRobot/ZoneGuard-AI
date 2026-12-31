@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { MAX_CAMERAS } from '../shared/status';
 import type { AppState, Settings as Values, ThemeChoice } from '../shared/types';
 import { api } from './api';
-import { Bell, BellRing, ImageIcon, Monitor, Moon, Sun, Volume2, X } from './icons';
+import { Bell, BellRing, ImageIcon, Monitor, Moon, Plus, Sun, Trash2, Volume2, X } from './icons';
 import { PhoneSettings } from './PhoneSettings';
-import { Button, type Choice, Choices, IconButton, NumberField, Switch } from './ui';
+import { Button, type Choice, Choices, IconButton, NameField, NumberField, Switch } from './ui';
 
 const THEMES: Choice<ThemeChoice>[] = [
   { value: 'auto', label: 'Auto', icon: Monitor },
@@ -37,6 +38,40 @@ export function Settings({ state, onClose }: { state: AppState; onClose: () => v
         <h2>Settings</h2>
         <IconButton label="Close settings" icon={X} onClick={onClose} />
       </div>
+      <div className="camera-names">
+        {state.cameras.map(({ id, name }, index) => (
+          <NameField
+            key={id}
+            label={state.cameras.length > 1 ? `Name of camera ${index + 1}` : 'Name of the camera'}
+            value={name}
+            onChange={(value) => api.send('renameCamera', id, value)}
+            action={
+              state.cameras.length > 1 && (
+                <IconButton
+                  label={`Remove ${name}`}
+                  icon={Trash2}
+                  onClick={() => api.send('removeCamera', id)}
+                />
+              )
+            }
+          />
+        ))}
+      </div>
+      {state.cameras.length < MAX_CAMERAS ? (
+        <Button
+          label="Add camera"
+          icon={Plus}
+          size="large"
+          className="wide"
+          onClick={() => {
+            api.send('addCamera');
+            onClose();
+          }}
+        />
+      ) : (
+        <p className="hint">ZoneGuard can use up to {MAX_CAMERAS} cameras.</p>
+      )}
+      <hr />
       <div className="setting">
         <Volume2 size={20} aria-hidden />
         <span>Alarm sound</span>

@@ -14,6 +14,7 @@ export {
   Download,
   FolderOpen,
   Image as ImageIcon,
+  LayoutGrid,
   Link,
   LoaderCircle,
   Maximize2,

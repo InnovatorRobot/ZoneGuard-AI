@@ -11,6 +11,9 @@ it and talks to it over standard input and output, so no network port is open.
 Environment: `ZONEGUARD_MODELS_DIR` (folder with the ONNX models) and
 `ZONEGUARD_SETTINGS` (settings file; by default the one the Qt app uses).
 
+One engine watches one camera. For several cameras the app starts several engines, each
+with its own settings file.
+
 ## Commands
 
 One JSON object per line.

@@ -87,13 +87,20 @@ export function createMiniWindow(saved: Bounds | undefined): BrowserWindow {
   return window;
 }
 
+/** Pictures of cameras that are not shown large; more would only cost computing time. */
+const SMALL_INTERVAL_MS = 300;
+
 /**
- * Sends pictures to one window, always the newest, and only as fast as it can
- * show them. A hidden window gets none.
+ * Sends pictures to one window, always the newest of each camera, and only as fast
+ * as it can show them. A hidden window gets none.
  */
 export class FrameFeed {
-  private waiting: { details: FrameDetails; jpeg: Uint8Array } | null = null;
+  /** By camera, the one that has waited longest first. */
+  private readonly waiting = new Map<number, { details: FrameDetails; jpeg: Uint8Array }>();
+  private readonly sentAt = new Map<number, number>();
   private busy = false;
+  /** The camera that gets every picture, or null when all are equally small. */
+  large: number | null = null;
 
   constructor(private readonly window: BrowserWindow) {
     window.webContents.on('did-start-loading', () => (this.busy = true));
@@ -101,8 +108,9 @@ export class FrameFeed {
     window.on('restore', () => this.flush());
   }
 
-  push(details: FrameDetails, jpeg: Uint8Array): void {
-    this.waiting = { details, jpeg };
+  push(camera: number, details: FrameDetails, jpeg: Uint8Array): void {
+    if (camera !== this.large && Date.now() - (this.sentAt.get(camera) ?? 0) < SMALL_INTERVAL_MS) return;
+    this.waiting.set(camera, { details, jpeg });
     this.flush();
   }
 
@@ -112,16 +120,20 @@ export class FrameFeed {
     this.flush();
   }
 
-  clear(): void {
-    this.waiting = null;
+  clear(camera: number): void {
+    this.waiting.delete(camera);
+    this.sentAt.delete(camera);
   }
 
   private flush(): void {
-    const { window, waiting } = this;
-    if (!waiting || this.busy || window.isDestroyed()) return;
+    const { window } = this;
+    const [next] = this.waiting;
+    if (!next || this.busy || window.isDestroyed()) return;
     if (!window.isVisible() || window.isMinimized()) return;
-    this.waiting = null;
+    const [camera, { details, jpeg }] = next;
+    this.waiting.delete(camera);
+    this.sentAt.set(camera, Date.now());
     this.busy = true;
-    window.webContents.send('frame', waiting.details, waiting.jpeg);
+    window.webContents.send('frame', camera, details, jpeg);
   }
 }

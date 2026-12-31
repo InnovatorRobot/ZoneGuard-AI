@@ -26,7 +26,7 @@ export function PhoneSettings({ state }: { state: AppState }) {
       </div>
       {!phone.on ? (
         <p className="hint">
-          Uses the free ntfy app. The type, zone and time of an alert then go over the internet.
+          Uses the free ntfy app. The type, camera name, zone and time of an alert then go over the internet.
         </p>
       ) : (
         <div className="phone enter">

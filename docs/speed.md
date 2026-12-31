@@ -27,6 +27,21 @@ one after the other.
 **On this computer three people are still too many.** The app shows a warning when
 the rate is too low. A faster processor or a graphics card helps most.
 
+## Several cameras
+
+Each camera has its own engine, and all share the processor. Pictures per second of each
+camera, with the current models:
+
+| Cameras | Empty room | 3 people in each |
+|---|---|---|
+| 1 | 10.9 | 9.1 |
+| 2 | 7.6 and 8.4 | 5.3 and 6.4 |
+| 4 | 3.4 to 6.0 | 3.0 to 5.3 |
+
+Measured once for 7 seconds each on 4 virtual cores, with complete engines playing 1280x720
+videos at 25 pictures per second. Each engine needs about 250 MB of memory. So a computer
+like this one can only just manage two quiet cameras, and is too slow for two busy ones.
+
 ## Measure your computer
 
 ```bash

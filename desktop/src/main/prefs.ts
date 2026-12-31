@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { MAX_CAMERAS } from '../shared/status';
 import type { HistoryChoice, PhoneChoice, ThemeChoice } from '../shared/types';
 import { phoneFrom } from './phone';
 
@@ -10,11 +11,20 @@ export interface Bounds {
   height: number;
 }
 
+/** What it watches and where the zones are is known by the detection program of each. */
+export interface SavedCamera {
+  id: number;
+  name: string;
+}
+
 /** What only this app needs. Zones and settings are saved by the engine. */
 export interface Prefs {
   theme: ThemeChoice;
   history: HistoryChoice;
   phone: PhoneChoice;
+  cameras: SavedCamera[];
+  /** The number for the next camera. */
+  nextCameraId: number;
   main?: Bounds;
   mini?: Bounds;
 }
@@ -40,19 +50,47 @@ function boundsFrom(value: unknown): Bounds | undefined {
   return numbers.every(Number.isInteger) ? bounds : undefined;
 }
 
+export function cleanName(value: unknown): string {
+  return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
+}
+
+/** At least the first camera, which uses the settings file of the Qt app. */
+export function camerasFrom(value: unknown): SavedCamera[] {
+  const seen = new Set<number>();
+  const cameras: SavedCamera[] = [];
+  for (const item of Array.isArray(value) ? (value as Partial<SavedCamera | null>[]) : []) {
+    const id = item?.id;
+    if (!Number.isSafeInteger(id) || id! < 1 || seen.has(id!) || cameras.length >= MAX_CAMERAS) continue;
+    seen.add(id!);
+    cameras.push({ id: id!, name: cleanName(item?.name) || `Camera ${id}` });
+  }
+  return cameras.length > 0 ? cameras : [{ id: 1, name: 'Camera 1' }];
+}
+
 export function loadPrefs(path: string): Prefs {
   try {
     const saved = JSON.parse(readFileSync(path, 'utf8'));
+    const cameras = camerasFrom(saved.cameras);
+    const next = Math.max(...cameras.map(({ id }) => id)) + 1;
     const [main, mini] = [boundsFrom(saved.main), boundsFrom(saved.mini)];
     return {
       theme: isTheme(saved.theme) ? saved.theme : 'auto',
       history: historyFrom(saved.history),
       phone: phoneFrom(saved.phone),
+      cameras,
+      nextCameraId: Number.isSafeInteger(saved.nextCameraId) ? Math.max(next, saved.nextCameraId) : next,
       ...(main && { main }),
       ...(mini && { mini }),
     };
   } catch {
-    return { theme: 'auto', history: historyFrom(undefined), phone: phoneFrom(undefined) }; // the first start, or a damaged file
+    // The first start, or a damaged file.
+    return {
+      theme: 'auto',
+      history: historyFrom(undefined),
+      phone: phoneFrom(undefined),
+      cameras: camerasFrom(undefined),
+      nextCameraId: 2,
+    };
   }
 }
 
