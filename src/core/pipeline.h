@@ -20,6 +20,7 @@
 #include "core/fall_rules.h"
 #include "core/notification.h"
 #include "core/pose_estimator.h"
+#include "core/quiet_scene.h"
 #include "core/stay_filter.h"
 #include "core/tracker.h"
 #include "core/zone.h"
@@ -205,6 +206,7 @@ class Pipeline
     ZoneMonitor zone_monitor_;
     FallSettings fall_settings_{};  // guarded by zones_mutex_
 
+    QuietScene quiet_scene_{};        // worker thread only
     AbsenceFilter absence_filter_{};  // worker thread only
     StayFilter stay_filter_{};    // worker thread only
     double clock_ms_{0.0};        // worker thread only: the time of the pictures

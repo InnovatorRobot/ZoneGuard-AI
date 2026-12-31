@@ -175,6 +175,14 @@ TEST_F(PipelineTest, FallSettingsAreApplied)
     EXPECT_FALSE(feed(Scene::Lying, 10).empty());
 }
 
+TEST_F(PipelineTest, FallAlertsAfterALongQuietTime)
+{
+    start("clean");
+    feed(Scene::Empty, 200);  // the detector now only looks from time to time
+    feed(Scene::Standing, 20);
+    EXPECT_FALSE(feed(Scene::Lying, 30).empty());
+}
+
 TEST_F(PipelineTest, NoAlertsAfterThePersonLeaves)
 {
     start("clean");

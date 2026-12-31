@@ -436,6 +436,7 @@ void Pipeline::run()
             tracker_     = Tracker{};
             fall_filter_ = FallFilter{};
             fall_rules_  = FallRules{};
+            quiet_scene_ = QuietScene{};
             entry_filter_ = EntryFilter{};
             if (outageMs < 0)
             {
@@ -529,8 +530,13 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
     {
         auto const t0{std::chrono::steady_clock::now()};
 
-        // Detect people on the full frame.
-        Detections detections{detector_.detect(bgr)};
+        // Detect people on the full frame. In a quiet, empty room not every frame is needed.
+        bool const isLooking{quiet_scene_.mustLook(bgr, elapsedMs) || !tracker_.tracks().empty()};
+        Detections detections{};
+        if (isLooking)
+        {
+            detections = detector_.detect(bgr);
+        }
         std::string failedStage{};
         std::vector<std::string> succeededStages{};
         auto const recordStage = [&](char const* stage, bool failed) {
@@ -543,7 +549,12 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                 failedStage = stage;
             }
         };
-        recordStage("detector", detector_.lastRunFailed());
+        if (isLooking)
+        {
+            recordStage("detector", detector_.lastRunFailed());
+            quiet_scene_.looked(detections.empty() && tracker_.tracks().empty() &&
+                                !detector_.lastRunFailed());
+        }
         numDetections = static_cast<std::int32_t>(detections.size());
         auto const tDetect{std::chrono::steady_clock::now()};
 
