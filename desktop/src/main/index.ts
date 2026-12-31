@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
@@ -18,12 +18,12 @@ import {
   shell,
   Tray,
 } from 'electron';
-import { type Mode, isUrgent, modeOf, notMonitoringReason } from '../shared/status';
+import { type Mode, isUrgent, modeOf, notMonitoringReason, overview } from '../shared/status';
 import type { Alert, AppState, Command, PhoneChoice } from '../shared/types';
 import { Engine } from './engine';
 import { History, toCsv } from './history';
 import { newTopic, PhoneAlerts, serverFrom } from './phone';
-import { historyFrom, isTheme, loadPrefs, savePrefs } from './prefs';
+import { cleanName, historyFrom, isTheme, loadPrefs, savePrefs } from './prefs';
 import { Store } from './store';
 import { createMainWindow, createMiniWindow, FrameFeed } from './windows';
 
@@ -69,22 +69,24 @@ function run(): void {
   let main: BrowserWindow;
   let mini: BrowserWindow | null = null;
   const feeds = new Map<number, FrameFeed>();
-  let lastFrame: Parameters<FrameFeed['push']> | null = null;
-  let lastFrameTime = 0;
+  /** By camera. */
+  const engines = new Map<number, Engine>();
+  const lastFrames = new Map<number, { frame: Parameters<FrameFeed['push']>; time: number }>();
   let quitting = false;
 
   const windows = () => [main, mini].filter((window) => window && !window.isDestroyed());
-  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, prefs.phone, {
+  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, prefs.phone, prefs.cameras, {
     changed(state) {
       for (const window of windows()) window!.webContents.send('state', state);
       onState(state);
       saveAlerts(state.alerts);
     },
-    command: (command) => engine.send(command),
+    command: (id, command) => engines.get(id)?.send(command),
     alerted: (alert, repeated) => announce(alert, repeated),
     takePicture(alert) {
-      const recent = lastFrame && Date.now() - lastFrameTime < 5000;
-      return !!recent && prefs.history.savePictures && history.savePicture(alert.id, lastFrame![1]);
+      const last = lastFrames.get(alert.cameraId ?? 0);
+      if (!last || Date.now() - last.time >= 5000) return false;
+      return prefs.history.savePictures && history.savePicture(alert.id, last.frame[2]);
     },
   });
   savePrefs(prefsPath, prefs); // the topic was made just now on the first start
@@ -92,16 +94,72 @@ function run(): void {
   const phone = new PhoneAlerts(prefs.phone, (url, options) => net.fetch(url, options), (status) =>
     store.setPhoneStatus(status),
   );
-  const engine = new Engine(enginePath(), {
-    message: (message) => store.onEngineMessage(message),
-    frame(details, jpeg) {
-      if (store.state.phase !== 'running') return;
-      lastFrame = [details, jpeg];
-      lastFrameTime = Date.now();
-      for (const feed of feeds.values()) feed.push(details, jpeg);
-    },
-    down: (failed) => store.onEngineDown(failed),
-  });
+
+  // --- Cameras: each has its own detection program, so a crash of one does not stop the others ---
+
+  /** The first camera uses the settings file of the Qt app. */
+  const settingsPathOf = (id: number) =>
+    id === 1 ? undefined : join(app.getPath('userData'), 'cameras', `${id}.json`);
+
+  function startEngine(id: number): void {
+    const path = settingsPathOf(id);
+    if (path) mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const engine = new Engine(
+      enginePath(),
+      {
+        message: (message) => store.onEngineMessage(id, message),
+        frame(details, jpeg) {
+          if (store.camera(id)?.phase !== 'running') return;
+          lastFrames.set(id, { frame: [id, details, jpeg], time: Date.now() });
+          for (const feed of feeds.values()) feed.push(id, details, jpeg);
+        },
+        down: (failed) => store.onEngineDown(id, failed),
+      },
+      path,
+    );
+    engines.set(id, engine);
+    engine.start();
+  }
+
+  function saveCameras(): void {
+    prefs.cameras = store.state.cameras.map(({ id, name }) => ({ id, name }));
+    savePrefs(prefsPath, prefs);
+  }
+
+  function addCamera(): void {
+    const id = prefs.nextCameraId;
+    if (!store.addCamera(id)) return;
+    prefs.nextCameraId = id + 1;
+    saveCameras();
+    startEngine(id);
+  }
+
+  async function askToRemove(id: number): Promise<void> {
+    const camera = store.camera(id);
+    if (!camera) return;
+    const { response } = await dialog.showMessageBox(main, {
+      type: 'question',
+      message: `Remove ${camera.name}?`,
+      detail: 'It is no longer monitored, and its zones are lost. Its alerts stay in the list.',
+      buttons: ['Remove', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0 || !store.removeCamera(id)) return;
+    saveCameras();
+    forgetPictures(id);
+    const engine = engines.get(id);
+    engines.delete(id);
+    await engine?.quit(); // it saves its file once more
+    const path = settingsPathOf(id);
+    if (path) rmSync(path, { force: true });
+  }
+
+  function forgetPictures(id: number): void {
+    lastFrames.delete(id);
+    for (const feed of feeds.values()) feed.clear(id);
+  }
 
   // --- Alerts ---
 
@@ -190,6 +248,7 @@ function run(): void {
   const LABELS: Record<Mode, string> = {
     alarm: 'Alert, not acknowledged',
     lost: 'Not monitoring',
+    partly: 'Not all cameras are monitored',
     slow: 'Monitoring, slow video',
     zonesOff: 'All zones off',
     monitoring: 'Monitoring',
@@ -199,6 +258,7 @@ function run(): void {
   const ICONS: Record<Mode, string> = {
     alarm: 'tray-alarm',
     lost: 'tray-lost',
+    partly: 'tray-lost',
     slow: 'tray-lost',
     zonesOff: 'tray-lost',
     monitoring: 'tray-monitoring',
@@ -214,15 +274,18 @@ function run(): void {
   }
   let trayMode: Mode | '' = '';
   let blocker = -1;
-  let sourceKey = '';
+  const sourceKeys = new Map<number, string>();
 
   function onState(state: AppState): void {
-    if (state.sourceKey !== sourceKey) {
-      sourceKey = state.sourceKey;
-      lastFrame = null;
-      for (const feed of feeds.values()) feed.clear();
+    for (const { id, sourceKey, phase } of state.cameras) {
+      if (sourceKeys.get(id) !== sourceKey) {
+        sourceKeys.set(id, sourceKey);
+        forgetPictures(id);
+      } else if (phase !== 'running') {
+        for (const feed of feeds.values()) feed.clear(id);
+      }
     }
-    if (state.phase !== 'running') for (const feed of feeds.values()) feed.clear();
+    for (const feed of feeds.values()) feed.large = state.shown;
 
     // A computer that goes to sleep watches nobody.
     const awake = blocker >= 0;
@@ -261,6 +324,7 @@ function run(): void {
   function addFeed(window: BrowserWindow): void {
     const { id } = window.webContents;
     const feed = new FrameFeed(window);
+    feed.large = store.state.shown;
     feeds.set(id, feed);
     window.on('closed', () => feeds.delete(id));
   }
@@ -337,19 +401,27 @@ function run(): void {
     if (quitting) return;
     event.preventDefault();
     quitting = true;
-    void engine.quit().finally(() => app.quit());
+    void Promise.all([...engines.values()].map((engine) => engine.quit())).finally(() => app.quit());
   });
 
   // --- What the windows may ask for ---
 
   const commands: { [K in keyof Command]: (...args: Command[K]) => void } = {
-    start: (source) => {
-      if (typeof source === 'string') store.start(source.trim());
+    start: (id, source) => {
+      if (typeof source === 'string') store.start(id, source.trim());
     },
-    stop: () => store.stop(),
+    startAll: () => store.startAll(),
+    stop: (id) => store.stop(typeof id === 'number' ? id : undefined),
+    addCamera,
+    renameCamera: (id, name) => {
+      store.renameCamera(id, cleanName(name));
+      saveCameras();
+    },
+    removeCamera: (id) => void askToRemove(id),
+    look: (id) => store.look(id),
     // The engine checks zones and settings and answers with what it uses.
-    setZones: (zones) => {
-      if (Array.isArray(zones)) store.setZones(zones);
+    setZones: (id, zones) => {
+      if (Array.isArray(zones)) store.setZones(id, zones);
     },
     setSettings: (settings) => store.setSettings(settings),
     setTheme: (theme) => {
@@ -379,7 +451,7 @@ function run(): void {
     exportAlerts: () => void exportAlerts(),
     testAlert: () => store.testAlert(),
     openModels: () => {
-      const [problem] = store.state.modelProblems;
+      const [problem] = store.state.cameras.flatMap((camera) => camera.modelProblems);
       if (!problem) return;
       const folder = dirname(problem.path);
       try {
@@ -408,7 +480,7 @@ function run(): void {
   ipcMain.on('frames-wanted', (event) => {
     if (!isOurs(event)) return;
     const feed = feeds.get(event.sender.id);
-    if (lastFrame) feed?.push(...lastFrame);
+    for (const { frame } of lastFrames.values()) feed?.push(...frame);
     feed?.done();
   });
   ipcMain.handle('state', (event) => (isOurs(event) ? store.state : null));
@@ -433,12 +505,15 @@ function run(): void {
   deleteOld();
   // Not at once when the number of days changes: a typing mistake would delete too much.
   setInterval(deleteOld, 60 * 60 * 1000);
-  engine.start();
+  for (const { id } of prefs.cameras) startEngine(id);
   if (!existsSync(enginePath())) {
     console.error(`The detection program is missing: ${enginePath()}. Build it first, see README.`);
   }
   // Written for a person who reads the log, not only for the title bar.
   if (process.env['ZONEGUARD_LOG']) {
-    setInterval(() => console.error('status:', modeOf(store.state), notMonitoringReason(store.state)), 5000);
+    setInterval(() => {
+      const { camera } = overview(store.state);
+      console.error('status:', modeOf(store.state), camera ? notMonitoringReason(camera) : '');
+    }, 5000);
   }
 }

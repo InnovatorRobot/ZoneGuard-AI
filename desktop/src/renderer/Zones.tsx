@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { zoneProblem } from '../shared/geometry';
-import type { AppState, Zone, ZoneType } from '../shared/types';
+import type { CameraView, Zone, ZoneType } from '../shared/types';
 import { api } from './api';
 import { type Draft, draftOf, nameProblem, newDraft } from './draft';
 import type { Toast } from './hooks';
@@ -164,13 +164,14 @@ function RuleChoice({ value, onChange }: { value: Rules; onChange: (part: Partia
 }
 
 /** Saves the name when it is finished, and only if it can be used. */
-function ZoneName({ zone, zones }: { zone: Zone; zones: Zone[] }) {
+function ZoneName(props: { camera: number; zone: Zone; zones: Zone[] }) {
+  const { camera, zone, zones } = props;
   const [name, setName] = useState(zone.name);
   useEffect(() => setName(zone.name), [zone.name]);
   const problem = nameProblem(name, zones, zone.id);
   const save = () => {
     if (problem) setName(zone.name);
-    else if (name.trim() !== zone.name) change(zones, zone.id, { name: name.trim() });
+    else if (name.trim() !== zone.name) change(camera, zones, zone.id, { name: name.trim() });
   };
   return (
     <Field
@@ -185,14 +186,15 @@ function ZoneName({ zone, zones }: { zone: Zone; zones: Zone[] }) {
   );
 }
 
-const change = (zones: Zone[], id: number, part: Partial<Zone>) =>
+const change = (camera: number, zones: Zone[], id: number, part: Partial<Zone>) =>
   api.send(
     'setZones',
+    camera,
     zones.map((zone) => (zone.id === id ? { ...zone, ...part } : zone)),
   );
 
 export function Zones(props: {
-  state: AppState;
+  state: CameraView;
   /** Zones are drawn on a picture, also on the last one after Stop. */
   hasPicture: boolean;
   selected: number | null;
@@ -201,13 +203,14 @@ export function Zones(props: {
   onToast: (toast: Toast) => void;
 }) {
   const { hasPicture, selected } = props;
-  const { zones } = props.state;
+  const { id: camera, name, cameras, zones } = props.state;
   const needsPicture = hasPicture ? undefined : 'Start a camera or video first';
 
   const remove = (zone: Zone) => {
     const index = zones.indexOf(zone);
     api.send(
       'setZones',
+      camera,
       zones.filter((other) => other !== zone),
     );
     props.onSelect(null);
@@ -215,9 +218,11 @@ export function Zones(props: {
       text: `${zone.name} deleted`,
       undo: () => {
         // The list may have changed since.
-        void api.getState().then(({ zones: now }) => {
-          const name = nameProblem(zone.name, now, zone.id) ? newDraft(now).name : zone.name;
-          api.send('setZones', now.toSpliced(index, 0, { ...zone, name }));
+        void api.getState().then((state) => {
+          const now = state.cameras.find(({ id }) => id === camera)?.zones;
+          if (!now) return;
+          const free = nameProblem(zone.name, now, zone.id) ? newDraft(now).name : zone.name;
+          api.send('setZones', camera, now.toSpliced(index, 0, { ...zone, name: free }));
         });
       },
     });
@@ -249,13 +254,13 @@ export function Zones(props: {
           <Switch
             label={`${zone.name} zone`}
             on={zone.enabled}
-            onChange={(enabled) => change(zones, zone.id, { enabled })}
+            onChange={(enabled) => change(camera, zones, zone.id, { enabled })}
           />
         </div>
         {open && (
           <div className="zone-details enter">
-            <ZoneName zone={zone} zones={zones} />
-            <RuleChoice value={zone} onChange={(part) => change(zones, zone.id, part)} />
+            <ZoneName camera={camera} zone={zone} zones={zones} />
+            <RuleChoice value={zone} onChange={(part) => change(camera, zones, zone.id, part)} />
             <div className="pair">
               <Button
                 label="Edit shape"
@@ -275,6 +280,11 @@ export function Zones(props: {
 
   return (
     <>
+      {cameras.length > 1 && (
+        <p className="zones-of">
+          Zones of <strong>{name}</strong>
+        </p>
+      )}
       {zones.length === 0 ? (
         <Empty
           icon={Pentagon}

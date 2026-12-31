@@ -991,6 +991,218 @@ input::placeholder {
   text-overflow: ellipsis;
 }
 
+/* --- Several cameras --- */
+
+.cameras-side {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cameras-side .stage {
+  min-height: 0;
+}
+
+.camera-grid {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-auto-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.camera-grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.camera-strip {
+  display: flex;
+  height: 124px;
+  flex: none;
+  gap: 12px;
+  /* Room for the outline of the chosen one. */
+  padding: 4px;
+}
+
+.camera {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  border-radius: 32px;
+  background: var(--surface);
+  color: var(--text2);
+  container-type: inline-size;
+}
+
+.camera-strip .camera {
+  max-width: 200px;
+  flex: 1 1 0;
+  border-radius: 24px;
+}
+
+.camera canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.camera.faded canvas {
+  filter: grayscale(0.85) brightness(0.44);
+}
+
+.camera-strip .camera[aria-current='true'] {
+  outline: 3px solid var(--accent);
+}
+
+.camera.alarm,
+.camera-strip .camera.alarm {
+  outline: 3px solid var(--red);
+}
+
+.camera:focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: -3px;
+}
+
+.camera.add {
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.camera.add:hover {
+  background: var(--raised);
+}
+
+.camera-tag {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  display: flex;
+  max-width: calc(100% - 20px);
+  height: 28px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px 0 10px;
+  border-radius: 14px;
+  background: rgba(18, 20, 17, 0.82);
+  color: #d5d8d1;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.camera-tag.top {
+  top: 10px;
+  bottom: auto;
+  color: #fff;
+  font-weight: 600;
+}
+
+.camera-grid .camera-tag {
+  bottom: 14px;
+  left: 14px;
+  height: 34px;
+  border-radius: 17px;
+  font-size: 14px;
+}
+
+.camera-tag i {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 4px;
+  background: #8b9087;
+}
+
+.camera.good i {
+  background: #7fd198;
+}
+
+.camera.lost i {
+  background: #f2b84b;
+}
+
+.camera.alarm i {
+  background: #fff;
+}
+
+.camera.alarm .camera-tag {
+  background: #c8372d;
+  color: #fff;
+}
+
+.camera-tag strong {
+  overflow: hidden;
+  color: #fff;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+/* On a small picture the name matters most; the dot still tells the status. */
+@container (max-width: 190px) {
+  .camera-tag > span {
+    display: none;
+  }
+
+  .camera-strip .camera-tag,
+  .camera-grid .camera-tag {
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+}
+
+.stage-buttons {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  gap: 8px;
+}
+
+.stage-buttons button {
+  display: flex;
+  height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-radius: 17px;
+  background: rgba(18, 20, 17, 0.82);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stage-buttons button:hover {
+  background: #121411;
+}
+
+.zones-of {
+  margin: 14px 6px 4px;
+  color: var(--text2);
+  font-size: 13px;
+}
+
+.zones-of strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.camera-names {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 /* --- Side panel --- */
 
 .panel {

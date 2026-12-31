@@ -30,7 +30,7 @@ function start(script: string) {
     frame: () => {},
     down: vi.fn(),
   };
-  engine = new Engine(program, events, {
+  engine = new Engine(program, events, undefined, {
     readyMs: 5000,
     silentMs: 300,
     firstRestartMs: 20,

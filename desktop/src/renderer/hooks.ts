@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AppState, FrameDetails } from '../shared/types';
+import type { AppState, CameraState, FrameDetails } from '../shared/types';
 import { api } from './api';
 
 export function useAppState(): AppState | null {
@@ -29,26 +29,32 @@ export interface Picture {
   time: number;
 }
 
-/** The newest picture of the current source. */
-export function usePicture(sourceKey: string): Picture | null {
-  const [picture, setPicture] = useState<(Picture & { key: string }) | null>(null);
-  const key = useRef(sourceKey);
-  key.current = sourceKey;
+/** The newest picture of each camera, by its number. */
+export function usePictures(cameras: CameraState[]): (camera: CameraState) => Picture | null {
+  const [pictures, setPictures] = useState(new Map<number, Picture & { key: string }>());
+  const known = useRef(cameras);
+  known.current = cameras;
   useEffect(() => {
-    let current: ImageBitmap | null = null;
-    const stop = api.onFrame(async (details, jpeg) => {
-      const from = key.current;
+    const current = new Map<number, ImageBitmap>();
+    return api.onFrame(async (id, details, jpeg) => {
+      const from = known.current.find((camera) => camera.id === id)?.sourceKey;
       const image = await createImageBitmap(new Blob([jpeg as BlobPart], { type: 'image/jpeg' }));
-      const old = current;
-      current = image;
-      setPicture({ image, details, time: Date.now(), key: from });
+      if (from === undefined || !known.current.some((camera) => camera.id === id)) {
+        image.close(); // the camera was removed
+        return;
+      }
+      const old = current.get(id);
+      current.set(id, image);
+      setPictures((all) => new Map(all).set(id, { image, details, time: Date.now(), key: from }));
       // Released once the new one is drawn; waiting for the garbage collector
       // would let the memory grow.
       setTimeout(() => old?.close(), 200);
     });
-    return stop;
   }, []);
-  return picture && picture.key === sourceKey ? picture : null;
+  return (camera) => {
+    const picture = pictures.get(camera.id);
+    return picture && picture.key === camera.sourceKey ? picture : null;
+  };
 }
 
 export function useSize(): [(element: HTMLElement | null) => void, { width: number; height: number }] {

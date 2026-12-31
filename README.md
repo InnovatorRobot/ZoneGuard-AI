@@ -21,6 +21,8 @@ accuracy. The alarm sound was added to the recording afterwards.
 - **Time limit**: an alert when somebody stays in an area for too long.
 - **Nobody seen**: an alert when nobody was in a room for hours, for example for a
   relative who lives alone.
+- **Several cameras** (new app): up to six side by side, each with its own zones. Alerts
+  name the camera. See [Several cameras](#several-cameras) for how many your computer can manage.
 - **Zones**: monitor an area, allow lying down on a bed or sofa, or ignore a spot.
 - **Alerts**: a red bar, an alarm sound and a desktop notification, until you
   acknowledge them.
@@ -124,6 +126,24 @@ Select a zone in the list to rename it and to choose its type:
 
 If there is no **Monitor** zone, the rest of the frame stays monitored.
 
+## Several cameras
+
+In the new app, **Settings → Add camera** adds another camera or video. Then you see all
+of them side by side; click one to see it large and to draw its zones. **Settings** is also
+where you name and remove them.
+
+- An alert names its camera and brings it to the front, unless the camera in front has
+  an alert as well.
+- If one camera or its detection fails, the others go on. The title bar then says, for
+  example, "Monitoring 1 of 2 cameras".
+- The other settings, such as the alarm sound, are the same for all cameras.
+- After a restart, **Start all** starts them again. A camera that needs a password has to
+  be opened by itself, because passwords are never saved.
+
+Every camera needs computing time. On the 4-core server used for testing, already two
+cameras were at or below the needed 8 pictures per second, see
+[docs/speed.md](docs/speed.md#several-cameras). The app warns when a camera is too slow.
+
 ## Alerts and lost cameras
 
 A red bar above the video shows the latest alert until you press **Acknowledge**,
@@ -151,7 +171,8 @@ a free app that needs no account. It is off until you switch it on.
 3. Press **Send test alert** and check that it arrives, also with the phone locked and
    on silent. Allow ntfy to ring in the phone's settings if it does not.
 
-Only the type, zone name and time are sent, never a picture. If sending fails,
+Only the type, zone name, time and, with several cameras, the name of the camera are sent,
+never a picture. If sending fails,
 ZoneGuard tries again for an hour and says so. An alert that nobody acknowledges
 is sent again every 10 minutes for as long as it goes on. The free server allows 250
 messages a day; you can also enter the address of your own ntfy server.
@@ -195,11 +216,11 @@ as an alarm button.
 
 - Video is analysed on your computer and is never sent anywhere or saved. The app
   needs no account.
-- Alerts on your phone, if you switch them on, send the type, zone name and time over
-  the internet. The ntfy server can read them and usually keeps them for 12 hours.
+- Alerts on your phone, if you switch them on, send the type, zone name, time and
+  camera name over the internet. The ntfy server can read them and usually keeps them for 12 hours.
 - One picture per alert is saved only if you switch that on.
 - Zones, settings and the camera address, without its password, are saved in one
-  file, see [Saved zones and settings](#saved-zones-and-settings).
+  file for each camera, see [Saved zones and settings](#saved-zones-and-settings).
 - The new app saves alerts with their time, zone, person number, score and camera, and
   deletes them after 30 days. They and the pictures are in `~/.config/ZoneGuard/history` on Linux.
   Other users of the computer can't open them, but they are not encrypted. Tables you
@@ -232,6 +253,9 @@ Zones are saved per camera or video, together with the settings, in
 `settings.json` in the app's configuration folder (`~/.config/ZoneGuard-AI` on
 Linux). If that file is damaged, the app says so, keeps it as
 `settings.json.damaged` and monitors the full frame.
+
+The new app uses this file for its first camera. Each further camera has its own file in
+`~/.config/ZoneGuard/cameras`, which is deleted when you remove the camera.
 
 ## Build and run the Qt app
 

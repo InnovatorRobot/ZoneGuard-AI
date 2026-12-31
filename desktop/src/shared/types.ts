@@ -92,6 +92,10 @@ export type AlertKind = 'fall' | 'ground' | 'entry' | 'stay' | 'absence' | 'offl
 
 export interface Alert {
   id: number;
+  /** Missing for a test alert, and for alerts from before there were several cameras. */
+  cameraId?: number;
+  /** Set when there were several cameras, to tell them apart. */
+  cameraName?: string;
   kind: AlertKind;
   title: string;
   detail: string;
@@ -132,9 +136,12 @@ export interface PhoneStatus {
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 
-/** Everything the windows show, except the pictures. */
-export interface AppState {
-  /** Whether the background program works. */
+/** One camera, video or stream with its own detection program and zones. */
+export interface CameraState {
+  /** From 1. It is never used again for another camera. */
+  id: number;
+  name: string;
+  /** Whether its detection program works. */
   engine: 'starting' | 'ready' | 'restarting' | 'failed';
   modelProblems: ModelProblem[];
   phase: Phase;
@@ -146,13 +153,21 @@ export interface AppState {
   ended: boolean;
   zones: Zone[];
   zoneProblem: string;
-  settings: Settings;
   modelProblem: string;
   cameraLost: boolean;
   stalled: boolean;
   slowFps: number;
   settingsProblem: string;
   saveProblem: string;
+}
+
+/** What belongs to all cameras together. */
+export interface SharedState {
+  /** At least one. */
+  cameras: CameraState[];
+  /** The camera shown large, or null for all of them side by side. */
+  shown: number | null;
+  settings: Settings;
   alerts: Alert[];
   history: HistoryChoice;
   historyProblem: string;
@@ -163,10 +178,25 @@ export interface AppState {
   theme: ThemeChoice;
 }
 
+/** Everything the windows show, except the pictures. */
+export type AppState = SharedState;
+
+/** The same, seen from one camera. */
+export type CameraView = SharedState & CameraState;
+
 export interface Command {
-  start: [source: string];
-  stop: [];
-  setZones: [zones: Zone[]];
+  start: [cameraId: number, source: string];
+  /** Starts every camera that is stopped, with what it showed last. */
+  startAll: [];
+  /** One camera, or all of them. */
+  stop: [cameraId?: number];
+  addCamera: [];
+  renameCamera: [cameraId: number, name: string];
+  /** Asks first, because its zones are deleted too. */
+  removeCamera: [cameraId: number];
+  /** Shows one camera large, or all of them. */
+  look: [cameraId: number | null];
+  setZones: [cameraId: number, zones: Zone[]];
   setSettings: [settings: Partial<Settings>];
   setTheme: [theme: ThemeChoice];
   acknowledge: [];
@@ -192,7 +222,7 @@ export interface Api {
   getState(): Promise<AppState>;
   onState(listener: (state: AppState) => void): () => void;
   /** The next picture is only sent once the returned promise has finished. */
-  onFrame(listener: (details: FrameDetails, jpeg: Uint8Array) => Promise<void>): () => void;
+  onFrame(listener: (cameraId: number, details: FrameDetails, jpeg: Uint8Array) => Promise<void>): () => void;
   /** Play the alarm sound now. */
   onAlarm(listener: () => void): () => void;
   onMaximized(listener: (maximized: boolean) => void): () => void;

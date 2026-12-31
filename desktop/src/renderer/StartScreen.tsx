@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { describeSource, notMonitoringReason } from '../shared/status';
-import type { AppState } from '../shared/types';
+import type { CameraView } from '../shared/types';
 import { api } from './api';
 import { FolderOpen, Link, LoaderCircle, Mark, Play, TriangleAlert, Video } from './icons';
 import { Button, type Choice, Choices, Field } from './ui';
@@ -21,7 +21,7 @@ const FIELDS: Record<Kind, { label: string; placeholder: string }> = {
 const kindOf = (source: string): Kind =>
   /^\d+$/.test(source) ? 'camera' : source.includes('://') ? 'stream' : 'file';
 
-export function StartScreen({ state }: { state: AppState }) {
+export function StartScreen({ state }: { state: CameraView }) {
   const [kind, setKind] = useState<Kind>('camera');
   // Each kind keeps its own text, so trying another one loses nothing.
   const [texts, setTexts] = useState<Record<Kind, string>>({ camera: '0', file: '', stream: '' });
@@ -39,7 +39,7 @@ export function StartScreen({ state }: { state: AppState }) {
   const ready =
     state.engine === 'ready' && !noModels && !!text.trim() && !cameraWrong;
   const start = () => {
-    if (ready) api.send('start', text);
+    if (ready) api.send('start', state.id, text);
   };
 
   return (
@@ -50,10 +50,12 @@ export function StartScreen({ state }: { state: AppState }) {
         start();
       }}
     >
-      <span className="start-logo">
-        <Mark size={42} stroke={2.1} />
-      </span>
-      <h2>Choose what to monitor</h2>
+      {state.cameras.length === 1 && (
+        <span className="start-logo">
+          <Mark size={42} stroke={2.1} />
+        </span>
+      )}
+      <h2>{state.cameras.length > 1 ? state.name : 'Choose what to monitor'}</h2>
       <p className="lead">Connect a camera, or open a video.</p>
       <Choices
         label="Source"
@@ -135,12 +137,12 @@ export function StartScreen({ state }: { state: AppState }) {
   );
 }
 
-export function Connecting({ state }: { state: AppState }) {
+export function Connecting({ state }: { state: CameraView }) {
   return (
     <div className="connecting enter">
       <LoaderCircle className="spin" size={36} aria-hidden />
       <strong>Connecting to {describeSource(state.source)}</strong>
-      <Button label="Cancel" onClick={() => api.send('stop')} />
+      <Button label="Cancel" onClick={() => api.send('stop', state.id)} />
     </div>
   );
 }

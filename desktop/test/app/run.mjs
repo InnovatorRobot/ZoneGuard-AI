@@ -31,6 +31,7 @@ const video = (name, seconds, fallsAfter = 1) => {
 };
 const long = video('living-room.avi', 300);
 const calm = video('pool.avi', 60, Infinity);
+const kitchen = video('kitchen.avi', 60, Infinity);
 const short = video('short.avi', 3);
 
 // Chromium's sandbox does not work as root. On GitHub's computers it only works
@@ -480,8 +481,8 @@ try {
     await mode('monitoring');
     // A minute is the least one can choose; the test does not wait that long.
     await page.evaluate(async () => {
-      const { zones } = await window.zoneguard.getState();
-      window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, maxStaySeconds: 3 })));
+      const { zones } = (await window.zoneguard.getState()).cameras[0];
+      window.zoneguard.send('setZones', 1, zones.map((zone) => ({ ...zone, maxStaySeconds: 3 })));
     });
     await mode('alarm');
     await text('Stayed too long');
@@ -500,18 +501,101 @@ try {
     await shot('absence');
     await times.click();
     await page.evaluate(async () => {
-      const { zones } = await window.zoneguard.getState();
-      window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, maxAbsenceSeconds: 3 })));
+      const { zones } = (await window.zoneguard.getState()).cameras[0];
+      window.zoneguard.send('setZones', 1, zones.map((zone) => ({ ...zone, maxAbsenceSeconds: 3 })));
     });
     await page.waitForTimeout(4500);
     await mode('monitoring'); // the person is there
     await page.evaluate(async () => {
-      const { zones } = await window.zoneguard.getState();
+      const { zones } = (await window.zoneguard.getState()).cameras[0];
       const points = [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]];
-      window.zoneguard.send('setZones', zones.map((zone) => ({ ...zone, points })));
+      window.zoneguard.send('setZones', 1, zones.map((zone) => ({ ...zone, points })));
     });
     await mode('alarm');
     await text('Nobody seen');
+    await app.evaluate(({ app: electron }) => electron.exit());
+  });
+
+  await step('several cameras with their own zones, and alerts that name them', async () => {
+    const tile = (name, where = page) => where.locator('.camera').filter({ hasText: name });
+    const engines = () => execFileSync('pgrep', ['-P', String(app.process().pid), '-f', 'zoneguard-engine']).toString().trim().split('\n');
+    const secondFile = join(folder, 'user/cameras/2.json');
+    await open();
+    if (await button('Acknowledge').isVisible()) await button('Acknowledge').click();
+    await mode('stopped');
+    assert.equal(await page.locator('.camera').count(), 0); // one camera looks as before
+    await button('Settings').click();
+    const name = page.getByLabel('Name of the camera');
+    await name.fill('Living room');
+    await name.press('Enter');
+    await button('Add camera').click();
+    await page.getByRole('heading', { name: 'Camera 2' }).waitFor();
+    await tile('Living room').click();
+    await start(kitchen);
+    await mode('monitoring');
+    await tile('Camera 2').click();
+    await start(long); // somebody falls after a second
+    await mode('alarm');
+    await text(/^Camera 2, Person \d+, /);
+    assert.equal(engines().length, 2);
+
+    // The rest zones of one camera are not those of the other.
+    await button('Acknowledge').click();
+    await page.getByRole('radio', { name: 'Zones' }).click();
+    await page.locator('.person').waitFor();
+    await button('Add zone').click();
+    for (const [x, y] of [[0.05, 0.1], [0.3, 0.1], [0.3, 0.4], [0.05, 0.4]]) await click(x, y);
+    await page.getByLabel('Name').fill('Corner');
+    await button('Finish').click();
+    await text('Zone saved');
+    await text('Corner');
+    await button('Settings').click();
+    const second = page.getByLabel('Name of camera 2');
+    await second.fill('Hallway');
+    await second.press('Enter');
+    await tile('Hallway').waitFor();
+    await shot('camera-settings');
+    await button('Close settings').click();
+    if (await button('Acknowledge').isVisible()) await button('Acknowledge').click();
+    await mode('monitoring');
+    await shot('cameras-one');
+    await tile('Living room').click();
+    await page.getByText('Zones of Living room').waitFor();
+    assert.equal(await page.getByText('Corner').count(), 0);
+
+    await button('All cameras').click();
+    await page.locator('.camera-grid').waitFor();
+    await eventually(async () => (await page.locator('.camera canvas').count()) === 2, 'both pictures');
+    await tile('Living room').getByText('1 person').waitFor();
+    await shot('cameras-all');
+
+    // A crash of one leaves the other alone.
+    process.kill(Number(engines()[1]), 'SIGKILL');
+    await mode('partly');
+    await text('Monitoring 1 of 2 cameras');
+    await shot('cameras-lost');
+    await mode('monitoring');
+
+    // Both come back after a restart of the app, each with its own file.
+    await eventually(() => existsSync(secondFile) && readFileSync(secondFile, 'utf8').includes('Corner'), 'saved');
+    assert(!JSON.stringify(saved()).includes('Corner'));
+    await button('Stop all').click();
+    await mode('stopped');
+    await button('Close').click();
+    await app.waitForEvent('close');
+    await open();
+    await button('Start all').click();
+    await mode('monitoring');
+    await eventually(async () => (await page.locator('.camera canvas').count()) === 2, 'both pictures again');
+
+    await button('Settings').click();
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = async () => ({ response: 0, checkboxChecked: false });
+    });
+    await button('Remove Hallway').click();
+    await eventually(() => !existsSync(secondFile) && engines().length === 1, 'removed');
+    assert.equal(await page.locator('.camera').count(), 0);
+    await mode('monitoring');
     await app.evaluate(({ app: electron }) => electron.exit());
   });
 

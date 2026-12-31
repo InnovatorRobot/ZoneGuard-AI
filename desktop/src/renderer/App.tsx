@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import alarmSound from '../../../assets/alarm.wav';
-import { modeOf } from '../shared/status';
-import type { AppState } from '../shared/types';
+import { viewOf } from '../shared/status';
+import type { AppState, CameraState } from '../shared/types';
 import { Alerts } from './Alerts';
 import { api } from './api';
+import { CameraGrid, CameraStrip } from './Cameras';
 import { canFinish, canUndo, type Draft, finish, undo, withPoints } from './draft';
-import { usePicture, useAppState, useToast } from './hooks';
-import { Bell, Check, Pentagon, TriangleAlert, Undo2, VideoOff, X } from './icons';
+import { useAppState, usePictures, useToast } from './hooks';
+import { Bell, Check, LayoutGrid, Pentagon, Square, TriangleAlert, Undo2, VideoOff, X } from './icons';
 import { PictureView } from './PictureView';
 import { SavedPicture } from './SavedPicture';
 import { Settings } from './Settings';
 import { Connecting, StartScreen } from './StartScreen';
 import { clock, TitleBar } from './TitleBar';
-import { Button, Choices } from './ui';
+import { Button, Choices, Empty } from './ui';
 import { ZoneForm, Zones } from './Zones';
 
 const ALARM_REPEATS = 3;
@@ -55,8 +56,19 @@ export function App() {
   return api.view === 'mini' ? <Mini state={state} /> : <Main state={state} />;
 }
 
+/** Whether the picture shows what happens now. */
+const isLive = ({ engine, phase, cameraLost, stalled }: CameraState) =>
+  engine === 'ready' && phase === 'running' && !cameraLost && !stalled;
+
 function Mini({ state }: { state: AppState }) {
-  const picture = usePicture(state.sourceKey);
+  const pictures = usePictures(state.cameras);
+  const { cameras } = state;
+  // The one in front, or else one that works.
+  const camera =
+    cameras.find(({ id, phase }) => id === state.shown && phase === 'running') ??
+    cameras.find(({ phase }) => phase === 'running') ??
+    cameras[0]!;
+  const picture = pictures(camera);
   return (
     <div className="window mini">
       <TitleBar state={state} mini />
@@ -64,43 +76,57 @@ function Mini({ state }: { state: AppState }) {
         {picture && (
           <PictureView
             picture={picture}
-            zones={state.zones}
-            live={modeOf(state) !== 'lost' && state.phase === 'running' && !state.cameraLost}
-            faded={state.phase !== 'running' || state.cameraLost || state.engine !== 'ready'}
+            zones={camera.zones}
+            live={isLive(camera)}
+            faded={!isLive(camera)}
             small
           />
         )}
+        {picture && cameras.length > 1 && <span className="camera-tag top">{camera.name}</span>}
       </main>
     </div>
   );
 }
 
-function Main({ state }: { state: AppState }) {
-  useAlarm(state);
-  const picture = usePicture(state.sourceKey);
+function Main({ state: app }: { state: AppState }) {
+  useAlarm(app);
+  const pictures = usePictures(app.cameras);
+  const { cameras } = app;
+  const several = cameras.length > 1;
   const [tab, setTab] = useState<'alerts' | 'zones'>('alerts');
   const [selected, setSelected] = useState<number | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [draftCamera, setDraftCamera] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pictureId, setPictureId] = useState<number | null>(null);
   const [toast, setToast] = useToast();
   const [maximized, setMaximized] = useState(false);
   useEffect(() => api.onMaximized(setMaximized), []);
 
+  // An alert of another camera must not throw away a zone that is being drawn.
+  const drawnOn = draft && cameras.find(({ id }) => id === draftCamera);
+  const camera = drawnOn ?? cameras.find(({ id }) => id === app.shown) ?? null;
+  // Without one in front, the panel still needs a camera; the grid covers the rest.
+  const state = viewOf(app, camera ?? cameras[0]!);
+  const picture = camera && pictures(camera);
+
   // A half-drawn zone belongs to the picture of the source it was started on.
   useEffect(() => {
     setDraft(null);
     setSelected(null);
     setToast(null);
-  }, [state.sourceKey, setToast]);
+  }, [state.id, state.sourceKey, setToast]);
 
   const editing = draft && picture ? draft : null;
-  const working = state.engine === 'ready' && !state.cameraLost && !state.stalled;
-  const live = state.phase === 'running' && working;
+  const live = isLive(state);
+  const edit = (next: Draft) => {
+    setDraftCamera(state.id);
+    setDraft(next);
+  };
 
   const done = () => {
     if (!editing || !canFinish(editing, state.zones)) return;
-    api.send('setZones', finish(editing, state.zones));
+    api.send('setZones', state.id, finish(editing, state.zones));
     setDraft(null);
     setSelected(editing.id || null);
     setToast({ text: 'Zone saved' });
@@ -124,13 +150,17 @@ function Main({ state }: { state: AppState }) {
 
   const unseen = state.alerts.filter((alert) => alert.status === 'open').length;
   // Something new happened, so show the camera again.
-  useEffect(() => setPictureId(null), [unseen]);
+  useEffect(() => setPictureId(null), [unseen, app.shown]);
   const saved = state.alerts.find((alert) => alert.id === pictureId && alert.picture);
   const { problem } = state.phoneStatus;
   const notices = [
-    state.settingsProblem,
-    state.saveProblem,
-    state.zoneProblem,
+    ...new Set(
+      cameras.flatMap(({ name, settingsProblem, saveProblem, zoneProblem }) =>
+        [settingsProblem, saveProblem, zoneProblem]
+          .filter(Boolean)
+          .map((text) => (several ? `${name}: ${text}` : text)),
+      ),
+    ),
     state.historyProblem,
     problem && `Phone alert: ${problem}`,
   ].filter(Boolean);
@@ -138,71 +168,92 @@ function Main({ state }: { state: AppState }) {
   return (
     <div className={`window ${maximized ? 'maximized' : ''}`}>
       <TitleBar
-        state={state}
+        state={app}
         editing={!!editing}
         settingsOpen={settingsOpen}
         onSettings={() => setSettingsOpen(!settingsOpen)}
       />
       <div className="body">
-        <main className={`stage ${picture && (state.phase === 'running' || editing) ? 'shown' : ''}`}>
-          {picture && (state.phase === 'running' || editing) ? (
-            <PictureView
-              picture={picture}
-              zones={state.zones}
-              selected={tab === 'zones' && !settingsOpen ? selected : null}
-              live={live}
-              faded={!live && !editing}
-              draft={editing}
-              onDraft={(points, finished) => editing && setDraft(withPoints(editing, points, finished))}
-            />
-          ) : state.phase === 'stopped' ? (
-            <StartScreen state={state} />
+        <div className="cameras-side">
+          {!camera && !saved ? (
+            <CameraGrid state={app} pictures={pictures} />
           ) : (
-            <Connecting state={state} />
-          )}
-          {picture && state.phase === 'running' && !live && !editing && (
-            <div className="floating still">
-              <VideoOff size={19} aria-hidden />
-              Last picture, {clock(picture.time)}
-            </div>
-          )}
-          {editing && (
-            <div className="floating tools enter">
-              <Button
-                label="Undo"
-                icon={Undo2}
-                kind="quiet"
-                disabled={!canUndo(editing)}
-                onClick={() => setDraft(undo(editing))}
-              />
-              <Button label="Cancel" icon={X} kind="quiet" onClick={() => setDraft(null)} />
-              <Button
-                label="Finish"
-                icon={Check}
-                kind="primary"
-                disabled={!canFinish(editing, state.zones)}
-                onClick={done}
-              />
-            </div>
-          )}
-          {saved && !editing && <SavedPicture alert={saved} onClose={() => setPictureId(null)} />}
-          {toast && !editing && (
-            <div className="floating toast enter" role="status">
-              <span>{toast.text}</span>
-              {toast.undo && (
-                <Button
-                  label="Undo"
-                  icon={Undo2}
-                  kind="quiet"
-                  onClick={() => {
-                    toast.undo?.();
-                    setToast(null);
-                  }}
+            <main className={`stage ${picture && (state.phase === 'running' || editing) ? 'shown' : ''}`}>
+              {picture && (state.phase === 'running' || editing) ? (
+                <PictureView
+                  picture={picture}
+                  zones={state.zones}
+                  selected={tab === 'zones' && !settingsOpen ? selected : null}
+                  live={live}
+                  faded={!live && !editing}
+                  draft={editing}
+                  onDraft={(points, finished) => editing && setDraft(withPoints(editing, points, finished))}
                 />
+              ) : state.phase === 'stopped' ? (
+                <StartScreen state={state} />
+              ) : (
+                <Connecting state={state} />
               )}
-            </div>
+              {picture && state.phase === 'running' && !live && !editing && (
+                <div className="floating still">
+                  <VideoOff size={19} aria-hidden />
+                  Last picture, {clock(picture.time)}
+                </div>
+              )}
+              {editing && (
+                <div className="floating tools enter">
+                  <Button
+                    label="Undo"
+                    icon={Undo2}
+                    kind="quiet"
+                    disabled={!canUndo(editing)}
+                    onClick={() => setDraft(undo(editing))}
+                  />
+                  <Button label="Cancel" icon={X} kind="quiet" onClick={() => setDraft(null)} />
+                  <Button
+                    label="Finish"
+                    icon={Check}
+                    kind="primary"
+                    disabled={!canFinish(editing, state.zones)}
+                    onClick={done}
+                  />
+                </div>
+              )}
+              {saved && !editing && <SavedPicture alert={saved} onClose={() => setPictureId(null)} />}
+              {toast && !editing && (
+                <div className="floating toast enter" role="status">
+                  <span>{toast.text}</span>
+                  {toast.undo && (
+                    <Button
+                      label="Undo"
+                      icon={Undo2}
+                      kind="quiet"
+                      onClick={() => {
+                        toast.undo?.();
+                        setToast(null);
+                      }}
+                    />
+                  )}
+                </div>
+              )}
+              {several && camera && !editing && !saved && (
+                <div className="stage-buttons">
+                  {state.phase !== 'stopped' && (
+                    <button type="button" onClick={() => api.send('stop', camera.id)}>
+                      <Square size={14} aria-hidden />
+                      Stop {camera.name}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => api.send('look', null)}>
+                    <LayoutGrid size={16} aria-hidden />
+                    All cameras
+                  </button>
+                </div>
+              )}
+            </main>
           )}
-        </main>
+          {several && camera && !editing && <CameraStrip state={app} pictures={pictures} />}
+        </div>
         <aside className="panel">
           {notices.map((text) => (
             <div key={text} className="notice" role="alert">
@@ -228,13 +279,19 @@ function Main({ state }: { state: AppState }) {
               />
               {tab === 'alerts' ? (
                 <Alerts state={state} shown={pictureId} onShow={setPictureId} />
+              ) : !camera ? (
+                <Empty
+                  icon={Pentagon}
+                  title="Choose a camera"
+                  text="Each camera has its own zones. Click a camera to see them."
+                />
               ) : (
                 <Zones
                   state={state}
                   hasPicture={!!picture}
                   selected={selected}
                   onSelect={setSelected}
-                  onEdit={setDraft}
+                  onEdit={edit}
                   onToast={setToast}
                 />
               )}

@@ -51,6 +51,7 @@ test('only the type, zone and time leave the computer', async () => {
   expect(status).toEqual({ problem: '', sentAt: Date.now() });
   const offline = alert({ kind: 'offline', title: 'Camera offline', detail: 'rtsp://***@192.168.1.20/1' });
   expect(messageFor(offline, false).message).toBe('Nobody is being monitored, 14:05');
+  expect(messageFor({ ...offline, cameraName: 'Hallway' }, false).message).toBe('Hallway is not monitored, 14:05');
 });
 
 test('nothing is sent while it is switched off', async () => {
