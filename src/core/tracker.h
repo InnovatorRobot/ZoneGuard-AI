@@ -25,6 +25,8 @@ struct TrackInput
     // True when the box came from the tracker's own prediction, confirmed only
     // by the pose model. It can continue a track but never start one.
     bool predicted{false};
+    // The detector is not sure. This can continue a track too, but not start one.
+    bool doubtful{false};
 };
 
 struct TrackerSettings

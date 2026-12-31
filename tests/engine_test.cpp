@@ -191,6 +191,15 @@ TEST_F(EngineTest, SendsPicturesPeopleAndAlerts)
     startSource(fallVideo(75));
     ASSERT_TRUE(becomes("alert", "kind", "fall"));
     EXPECT_EQ(last("alert")["zone"], "Full frame");
+    ASSERT_TRUE(waitFor([&] { return !lastFrame().json["people"].empty(); }));
+    Json const joints = lastFrame().json["people"][0]["joints"];
+    ASSERT_EQ(joints.size(), 14U);
+    for (Json const& joint : joints)
+    {
+        ASSERT_EQ(joint.size(), 3U);
+        EXPECT_GE(joint[0].get<double>(), 0.0);
+        EXPECT_LE(joint[0].get<double>(), 1.0);
+    }
     ASSERT_TRUE(waitFor([&] {
         Json const people = lastFrame().json["people"];
         return !people.empty() && people[0]["alarm"] == true;

@@ -75,7 +75,7 @@ function run(): void {
   let quitting = false;
 
   const windows = () => [main, mini].filter((window) => window && !window.isDestroyed());
-  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, prefs.phone, prefs.cameras, {
+  const store = new Store(prefs.theme, Notification.isSupported(), prefs.history, savedAlerts, prefs.phone, prefs.cameras, prefs.showPose, {
     changed(state) {
       for (const window of windows()) window!.webContents.send('state', state);
       onState(state);
@@ -430,6 +430,11 @@ function run(): void {
       savePrefs(prefsPath, prefs);
       nativeTheme.themeSource = theme === 'auto' ? 'system' : theme;
       store.setTheme(theme);
+    },
+    setShowPose: (show) => {
+      prefs.showPose = show === true;
+      savePrefs(prefsPath, prefs);
+      store.setShowPose(prefs.showPose);
     },
     acknowledge: () => store.acknowledge(),
     markFalseAlarm: (id, falseAlarm) => store.markFalseAlarm(id, falseAlarm === true),

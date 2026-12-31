@@ -87,15 +87,15 @@ TEST_F(ModelSettings, WithoutManifestsTheBuiltInOnesAreUsed)
                   fs::copy_options::overwrite_existing);
     EXPECT_EQ(reason(),
               "The input \"input\" of the model has the size any x 3 x 256 x 192, but the "
-              "built-in description says 1 x 3 x 416 x 416");
+              "built-in description says 1 x 3 x 512 x 512");
 }
 
 TEST_F(ModelSettings, AModelOfAnotherSizeIsRejected)
 {
-    change("detector", "416,", "640,");  // the first one is the height
+    change("detector", "512,\n", "640,\n");  // the first one is the height
     EXPECT_EQ(reason(),
-              "The input \"images\" of the model has the size 1 x 3 x 416 x 416, but "
-              "detector.manifest.json says 1 x 3 x 640 x 416");
+              "The input \"images\" of the model has the size 1 x 3 x 512 x 512, but "
+              "detector.manifest.json says 1 x 3 x 640 x 512");
 }
 
 TEST_F(ModelSettings, SwappedModelsAreRejected)
@@ -104,7 +104,7 @@ TEST_F(ModelSettings, SwappedModelsAreRejected)
                   folder_ / "pose.onnx",
                   fs::copy_options::overwrite_existing);
     EXPECT_EQ(reason(),
-              "The input \"images\" of the model has the size 1 x 3 x 416 x 416, but "
+              "The input \"images\" of the model has the size 1 x 3 x 512 x 512, but "
               "pose.manifest.json says any x 3 x 256 x 192");
 }
 
@@ -125,7 +125,7 @@ TEST_F(ModelSettings, ADamagedManifestIsRejected)
 
 TEST_F(ModelSettings, MissingAndImpossibleValuesAreNamed)
 {
-    change("detector", "conf_thres\": 0.45", "conf_thres\": 45");
+    change("detector", "conf_thres\": 0.2", "conf_thres\": 45");
     EXPECT_EQ(reason(),
               "detector.manifest.json needs a number from 0 to 1 for "
               "\"postprocessing.conf_thres\"");

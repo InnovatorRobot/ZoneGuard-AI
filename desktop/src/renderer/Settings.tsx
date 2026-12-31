@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { MAX_CAMERAS } from '../shared/status';
 import type { AppState, Settings as Values, ThemeChoice } from '../shared/types';
 import { api } from './api';
-import { Bell, BellRing, ImageIcon, Monitor, Moon, Plus, Sun, Trash2, Volume2, X } from './icons';
+import { Bell, BellRing, ImageIcon, Monitor, Moon, PersonStanding, Plus, Sun, Trash2, Volume2, X } from './icons';
 import { PhoneSettings } from './PhoneSettings';
 import { Button, type Choice, Choices, IconButton, NameField, NumberField, Switch } from './ui';
 
@@ -154,6 +154,17 @@ export function Settings({ state, onClose }: { state: AppState; onClose: () => v
         step={1}
         onChange={(keepDays) => api.send('setHistory', { keepDays })}
       />
+      <hr />
+      <span className="label">Picture</span>
+      <div className="setting">
+        <PersonStanding size={20} aria-hidden />
+        <span>Show the body pose</span>
+        <Switch
+          label="Show the body pose"
+          on={state.showPose}
+          onChange={(show) => api.send('setShowPose', show)}
+        />
+      </div>
       <hr />
       <span className="label">Theme</span>
       <Choices

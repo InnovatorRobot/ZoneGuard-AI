@@ -2,7 +2,7 @@
   "name": "detector",
   "task": "person_detection",
   "onnx_file": "detector.onnx",
-  "architecture": "YOLOX-tiny",
+  "architecture": "stand-in for tests",
   "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/tag/0.1.1rc0",
   "inputs": [
     {
@@ -10,8 +10,8 @@
       "shape": [
         1,
         3,
-        416,
-        416
+        512,
+        512
       ],
       "layout": "NCHW",
       "dtype": "float32",
@@ -23,7 +23,7 @@
       "name": "output",
       "shape": [
         1,
-        3549,
+        5376,
         85
       ],
       "fields": "x, y, width, height, certainty, 80 COCO classes; per cell of 8, 16 and 32 pixels"
@@ -31,7 +31,8 @@
   ],
   "postprocessing": {
     "person_class": 0,
-    "conf_thres": 0.45,
+    "conf_thres": 0.2,
+    "sure_thres": 0.45,
     "nms_thres": 0.5,
     "also_turned": 0
   }

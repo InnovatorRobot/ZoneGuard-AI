@@ -1,4 +1,4 @@
-# Engine protocol (version 7)
+# Engine protocol (version 8)
 
 `zoneguard-engine` is ZoneGuard without a window. It owns the camera, the
 detection, the zones and `settings.json`. The Electron app in `desktop/` starts
@@ -36,7 +36,10 @@ content. Lengths are unsigned 32-bit little-endian numbers.
 - `J`: a JSON object with a `type`, see below.
 - `F`: a picture: the length of a JSON object, that object, then a JPEG. The
   object has the `width` and `height` of the original picture, `people` (`id`,
-  `x`, `y`, `w`, `h`, `alarm`) and `alarmZones` (zone ids).
+  `x`, `y`, `w`, `h`, `alarm`, `joints`) and `alarmZones` (zone ids).
+
+`joints` are 14 lists of `x`, `y` and certainty (0 to 1): nose, then left and right shoulder,
+elbow, wrist, hip, knee and ankle, and last the neck. Left is the person's own left.
 
 All positions are parts of the picture, from 0 to 1. A slow reader only misses
 pictures; `J` messages always arrive, in order.

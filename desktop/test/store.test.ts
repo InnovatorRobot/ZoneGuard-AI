@@ -22,7 +22,7 @@ const PHONE = { on: false, server: 'https://ntfy.sh', topic: 'x' };
 const ONE = [{ id: 1, name: 'Camera 1' }];
 const TWO = [...ONE, { id: 2, name: 'Hallway' }];
 const make = (alerts: Alert[], cameras = ONE) =>
-  new Store('auto', true, { savePictures: false, keepDays: 30 }, alerts, PHONE, cameras, {
+  new Store('auto', true, { savePictures: false, keepDays: 30 }, alerts, PHONE, cameras, true, {
     changed: () => {},
     command: (camera, command) => {
       commands.push(command);
@@ -38,7 +38,7 @@ const SHOWN = 'rtsp://***@cam/1';
 
 const send = (message: EngineMessage, camera = 1) => store.onEngineMessage(camera, message);
 const ready = (modelProblems: ModelProblem[] = [], camera = 1) =>
-  send({ type: 'ready', protocol: 7, modelProblems }, camera);
+  send({ type: 'ready', protocol: 8, modelProblems }, camera);
 const phase = (
   value: Phase,
   more: { error?: string; ended?: boolean; zones?: Zone[]; source?: string } = {},

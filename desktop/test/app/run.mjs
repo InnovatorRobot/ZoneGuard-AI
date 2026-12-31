@@ -186,6 +186,19 @@ try {
     await shot('alarm');
   });
 
+  await step('the pose is drawn on the body, and can be switched off', async () => {
+    await page.locator('.body.alarm .bone').waitFor({ state: 'attached' });
+    assert((await page.locator('.body').first().locator('.joint').count()) >= 10);
+    await shot('pose');
+    await button('Settings').click();
+    const pose = page.getByRole('switch', { name: 'Show the body pose' });
+    await pose.click();
+    await eventually(async () => (await page.locator('.body').count()) === 0, 'no pose');
+    await pose.click();
+    await page.locator('.body').first().waitFor({ state: 'attached' });
+    await button('Close settings').click();
+  });
+
   await step('the picture is really drawn', async () => {
     const [red, green, blue] = await page.locator('canvas').evaluate((canvas) => {
       const { data } = canvas.getContext('2d').getImageData(40, 40, 1, 1);

@@ -79,6 +79,7 @@ function Mini({ state }: { state: AppState }) {
             zones={camera.zones}
             live={isLive(camera)}
             faded={!isLive(camera)}
+            showPose={state.showPose}
             small
           />
         )}
@@ -185,6 +186,7 @@ function Main({ state: app }: { state: AppState }) {
                   zones={state.zones}
                   selected={tab === 'zones' && !settingsOpen ? selected : null}
                   live={live}
+                  showPose={state.showPose}
                   faded={!live && !editing}
                   draft={editing}
                   onDraft={(points, finished) => editing && setDraft(withPoints(editing, points, finished))}

@@ -22,6 +22,9 @@ struct Detection
     float score{0.0F};
     // True for a box predicted by the tracker, false for a real detection.
     bool predicted{false};
+    // The detector is not sure. It may be a known person in a difficult pose, but is not
+    // enough to take something for a new one.
+    bool doubtful{false};
 
     float width() const { return x2 - x1; }
     float height() const { return y2 - y1; }
@@ -41,6 +44,10 @@ using PoseKeypoints = std::vector<PoseKeypoint>;
 /** 13 joints and the neck, which is added between the shoulders. */
 constexpr std::size_t kJointsPerPose{14U};
 
+/**
+ * The joints of a person: nose, then left and right shoulder, elbow, wrist, hip, knee and
+ * ankle, and last the neck. Left is the person's own left.
+ */
 struct Pose
 {
     PoseKeypoints keypoints{};

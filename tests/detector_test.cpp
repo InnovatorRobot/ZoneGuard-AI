@@ -51,7 +51,7 @@ TEST(Detector, ATurnedCopyFindsPeopleElsewhereAndMapsThemBack)
     };
     // The person found is 100 wide and 200 high, in the corner that was looked at.
     auto const expectBox = [&](cv::Mat const& frame, cv::Rect2f const& box) {
-        for (int i{0}; i < 2; ++i)  // the two directions take turns
+        for (int i{0}; i < 5; ++i)  // the sides take turns
         {
             Detections const people{detector.detect(frame)};
             if (!people.empty())
@@ -69,6 +69,19 @@ TEST(Detector, ATurnedCopyFindsPeopleElsewhereAndMapsThemBack)
     expectBox(lit({0, 0, 40, 40}), {0, 0, 100, 200});       // upright
     expectBox(lit({0, 360, 40, 40}), {0, 300, 200, 100});   // clockwise
     expectBox(lit({760, 0, 40, 40}), {600, 0, 200, 100});   // counterclockwise
-    EXPECT_TRUE(detector.detect(lit({760, 360, 40, 40})).empty());
+    for (int i{0}; i < 5; ++i)
+    {
+        EXPECT_TRUE(detector.detect(lit({760, 360, 40, 40})).empty());
+    }
+
+    // Whoever is found stays in view: only every fourth picture is searched elsewhere.
+    cv::Mat const lying{lit({0, 360, 40, 40})};
+    expectBox(lying, {0, 300, 200, 100});
+    int seen{0};
+    for (int i{0}; i < 40; ++i)
+    {
+        seen += detector.detect(lying).empty() ? 0 : 1;
+    }
+    EXPECT_EQ(seen, 30);
 }
 }  // namespace

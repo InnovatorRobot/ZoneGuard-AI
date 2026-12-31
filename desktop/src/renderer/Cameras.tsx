@@ -1,9 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { cameraMode, describeSource, MAX_CAMERAS } from '../shared/status';
-import type { AppState, CameraState } from '../shared/types';
+import { skeletonOf } from '../shared/pose';
+import type { AppState, CameraState, Person } from '../shared/types';
 import { api } from './api';
 import type { Picture } from './hooks';
 import { Plus, VideoOff } from './icons';
+
+const NOBODY: Person[] = [];
 
 type Pictures = (camera: CameraState) => Picture | null;
 
@@ -27,17 +30,40 @@ function statusOf(camera: CameraState, picture: Picture | null): { look: string;
   }
 }
 
+/** The same body as on the large picture, in the pixels of the picture. */
+function drawBody(context: CanvasRenderingContext2D, person: Person): void {
+  const { width, height } = context.canvas;
+  const { bones } = skeletonOf(person, width, height);
+  context.beginPath();
+  for (const [x1, y1, x2, y2] of bones) {
+    context.moveTo(x1, y1);
+    context.lineTo(x2, y2);
+  }
+  context.lineCap = 'round';
+  // The picture is shown much smaller than it is.
+  for (const [color, line] of [['rgba(13, 15, 12, 0.5)', 110], [person.alarm ? '#ff5b50' : '#8fe3ae', 180]] as const) {
+    context.strokeStyle = color;
+    context.lineWidth = height / line;
+    context.stroke();
+  }
+}
+
 function Tile(props: { state: AppState; camera: CameraState; picture: Picture | null }) {
   const { state, camera, picture } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const image = camera.phase === 'running' ? picture?.image : undefined;
+  const { showPose } = state;
+  const people = picture?.details.people ?? NOBODY;
   useEffect(() => {
     const element = canvas.current;
     if (!element || !image) return;
     element.width = image.width;
     element.height = image.height;
-    element.getContext('2d')?.drawImage(image, 0, 0);
-  }, [image]);
+    const context = element.getContext('2d');
+    if (!context) return;
+    context.drawImage(image, 0, 0);
+    if (showPose) for (const person of people) drawBody(context, person);
+  }, [image, showPose, people]);
 
   const alarm = state.alerts.some((alert) => alert.status === 'open' && alert.cameraId === camera.id);
   const { look, text } = statusOf(camera, picture);

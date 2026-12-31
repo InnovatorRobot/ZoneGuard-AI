@@ -19,6 +19,7 @@ faces blurred. The alarm sound was added afterwards. One demo says little about 
 ## What it does
 
 - **Falls**: finds people, follows them and confirms a fall over several pictures.
+- **Pose**: draws the pose on every body, so you see what ZoneGuard sees.
 - **No entry**: an alert when somebody steps into an area, always or only at certain times.
 - **Time limit**: an alert when somebody stays in an area for too long.
 - **Nobody seen**: an alert when nobody was in a room for hours, for example for a
@@ -45,7 +46,7 @@ faces blurred. The alarm sound was added afterwards. One demo says little about 
    sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
    ```
 
-2. Download the two models that find people and their joints (42 MB). They are not in the
+2. Download the two models that find people and their joints (58 MB). They are not in the
    package:
 
    ```bash

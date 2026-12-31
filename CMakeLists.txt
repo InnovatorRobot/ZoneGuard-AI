@@ -75,6 +75,7 @@ configure_file(src/core/src/builtin_manifests.h.in generated/builtin_manifests.h
 # Finds people and decides what is an alert.
 add_library(zoneguard_core STATIC
     src/core/types.h
+    src/core/turned.h
     src/core/detector.h
     src/core/pose_estimator.h
     src/core/box_motion.h

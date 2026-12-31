@@ -43,7 +43,7 @@ It is not legal advice.
 
 | Part | Made with | Licence |
 |---|---|---|
-| Person detector (`detector.onnx`), downloaded by `tools/get_models.py` | [YOLOX-tiny](https://github.com/Megvii-BaseDetection/YOLOX), trained on COCO | Apache-2.0, copyright (c) 2021-2022 Megvii Inc. |
+| Person detector (`detector.onnx`), downloaded by `tools/get_models.py` | [YOLOX-s](https://github.com/Megvii-BaseDetection/YOLOX), trained on COCO; the script changes its picture size | Apache-2.0, copyright (c) 2021-2022 Megvii Inc. |
 | Pose (`pose.onnx`), downloaded by `tools/get_models.py` | [RTMPose-s](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) "body7", trained on AI Challenger, COCO, CrowdPose, MPII, sub-JHMDB, Halpe and PoseTrack18 | Apache-2.0, copyright OpenMMLab; see point 1 |
 | [COCO](https://cocodataset.org) pictures and labels | Used for training, not included | Labels CC BY 4.0; each picture has its own terms on Flickr. From secondary sources |
 | [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos), videos of falls | Limits of the fall rules were chosen with it; not included | MIT, copyright (c) 2024 Ekram Alam |

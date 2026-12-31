@@ -40,6 +40,9 @@ std::int32_t localMinuteOfDay()
     return local.tm_hour * 60 + local.tm_min;
 }
 
+// From this average certainty of the joints a pose is certainly one of a person.
+constexpr float kClearPoseScore{0.45F};
+
 // Pixels between the outermost joints of a person and their box.
 constexpr float kBoxMargin{20.0F};
 
@@ -67,6 +70,8 @@ TrackInput toTrackInput(Detection const& detection, Pose const& pose)
     person.y2         = detection.y2;
     person.confidence = detection.score;
     person.predicted  = detection.predicted;
+    // A clear pose is as good as a detector that is sure.
+    person.doubtful   = detection.doubtful && pose.meanScore < kClearPoseScore;
     person.keypoints  = pose;
 
     std::vector<float> across{};
@@ -701,12 +706,19 @@ void Pipeline::process(cv::Mat const& bgr,
 
                 float const frameWidth{static_cast<float>(bgr.cols)};
                 float const frameHeight{static_cast<float>(bgr.rows)};
+                PoseKeypoints joints{track.latestPose().keypoints};
+                for (PoseKeypoint& joint : joints)
+                {
+                    joint.x /= frameWidth;
+                    joint.y /= frameHeight;
+                }
                 people.push_back({track.id(),
                                   cv::Rect2f{box[0] / frameWidth,
                                              box[1] / frameHeight,
                                              (box[2] - box[0]) / frameWidth,
                                              (box[3] - box[1]) / frameHeight},
-                                  isAlert});
+                                  isAlert,
+                                  std::move(joints)});
 
                 for (ZoneMonitor::Area const& area : alarmAreas)
                 {
