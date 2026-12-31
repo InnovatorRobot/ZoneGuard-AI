@@ -54,7 +54,7 @@ export function cleanName(value: unknown): string {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 40) : '';
 }
 
-/** At least the first camera, which uses the settings file of the Qt app. */
+/** At least the first camera. */
 export function camerasFrom(value: unknown): SavedCamera[] {
   const seen = new Set<number>();
   const cameras: SavedCamera[] = [];

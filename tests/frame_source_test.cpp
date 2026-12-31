@@ -6,13 +6,14 @@
 #include <thread>
 #include <vector>
 
-#include <QCoreApplication>
-#include <QTemporaryDir>
-
 #include <gtest/gtest.h>
+
+#include "engine/event_loop.h"
+#include "temporary_folder.h"
 
 namespace
 {
+using ZoneGuardAI::Engine::EventLoop;
 using ZoneGuardAI::Vision::FrameSource;
 using ZoneGuardAI::Vision::ReconnectPolicy;
 
@@ -54,37 +55,35 @@ class FrameSourceTest : public ::testing::Test
     FrameSourceTest()
     {
         source_.setReconnectPolicy(policy_);
-        // Direct connections run on the capture thread, hence the atomics.
-        auto const direct{Qt::DirectConnection};
-        QObject::connect(
-            &source_, &FrameSource::frameReady, &source_, [this] { ++frames_; }, direct);
-        QObject::connect(
-            &source_, &FrameSource::connectionLost, &source_, [this] { ++lost_; }, direct);
-        QObject::connect(&source_, &FrameSource::offline, &source_, [this] { ++offline_; }, direct);
-        QObject::connect(
-            &source_, &FrameSource::reconnected, &source_, [this] { ++reconnected_; }, direct);
-        QObject::connect(
-            &source_, &FrameSource::sourceEnded, &source_, [this] { ++ended_; }, direct);
+        events_.frameReady     = [this](cv::Mat const&, std::int64_t) { ++frames_; };
+        events_.connectionLost = [this] { ++lost_; };
+        events_.offline        = [this] { ++offline_; };
+        events_.reconnected    = [this](std::int64_t) { ++reconnected_; };
+        events_.sourceEnded    = [this] { ++ended_; };
+        events_.errorOccurred  = [this](std::string const& message) { errors_.push_back(message); };
+        source_.setEvents(events_);
     }
 
     template <typename Condition>
-    static bool eventually(Condition condition)
+    bool eventually(Condition condition)
     {
         auto const deadline{std::chrono::steady_clock::now() + std::chrono::seconds(10)};
         while (std::chrono::steady_clock::now() < deadline)
         {
-            if (condition())
+            bool const reached{condition()};
+            loop_.runFor(std::chrono::milliseconds{reached ? 0 : 2});
+            if (reached)
             {
-                QCoreApplication::processEvents();
                 return true;
             }
-            QCoreApplication::processEvents();  // delivers everything but frames
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         return false;
     }
 
-    // Declared before the source so its thread never outlives them.
+    // Declared before the source so its thread never outlives them. Frames are counted
+    // on that thread, hence the atomics.
+    EventLoop loop_{};
+    FrameSource::Events events_{};
     ReconnectPolicy policy_{5, 20, 60, 100};
     std::atomic<int> frames_{0};
     std::atomic<int> lost_{0};
@@ -93,12 +92,13 @@ class FrameSourceTest : public ::testing::Test
     std::atomic<int> ended_{0};
     std::atomic<int> opened_{0};
     std::atomic<bool> release_{false};  // lets a blocked opener continue
-    FrameSource source_{};
+    std::vector<std::string> errors_{};
+    FrameSource source_{[this](EventLoop::Task task) { loop_.post(std::move(task)); }};
 };
 
 TEST_F(FrameSourceTest, LiveSourceReconnectsAfterFailedAttempts)
 {
-    source_.setOpener([this](QString const&) {
+    source_.setOpener([this](std::string const&) {
         int const attempt{++opened_};
         bool const works{attempt == 1 || attempt >= 4};
         return std::make_unique<FakeCapture>(works, attempt == 1 ? 3 : kEndless);
@@ -115,7 +115,7 @@ TEST_F(FrameSourceTest, LiveSourceReconnectsAfterFailedAttempts)
 TEST_F(FrameSourceTest, LongOutageIsReportedOnceEvenIfTheSourceOpensWithoutFrames)
 {
     source_.setOpener(
-        [this](QString const&) { return std::make_unique<FakeCapture>(true, ++opened_ == 1); });
+        [this](std::string const&) { return std::make_unique<FakeCapture>(true, ++opened_ == 1); });
     source_.start("0");
     EXPECT_TRUE(eventually([this] { return offline_ == 1; }));
     int const attempts{opened_};
@@ -128,7 +128,7 @@ TEST_F(FrameSourceTest, LongOutageIsReportedOnceEvenIfTheSourceOpensWithoutFrame
 
 TEST_F(FrameSourceTest, FrozenStreamIsReopened)
 {
-    source_.setOpener([this](QString const&) {
+    source_.setOpener([this](std::string const&) {
         bool const first{++opened_ == 1};
         return std::make_unique<FakeCapture>(true, kEndless, first);
     });
@@ -141,7 +141,7 @@ TEST_F(FrameSourceTest, FrozenStreamIsReopened)
 TEST_F(FrameSourceTest, StopInterruptsALongWait)
 {
     source_.setReconnectPolicy({60000, 60000, 60000, 60000});
-    source_.setOpener([this](QString const&) {
+    source_.setOpener([this](std::string const&) {
         bool const first{++opened_ == 1};
         return std::make_unique<FakeCapture>(first, 1);
     });
@@ -154,7 +154,7 @@ TEST_F(FrameSourceTest, StopInterruptsALongWait)
 
 TEST_F(FrameSourceTest, VideoFileEndsInsteadOfReconnecting)
 {
-    source_.setOpener([this](QString const&) {
+    source_.setOpener([this](std::string const&) {
         ++opened_;
         return std::make_unique<FakeCapture>(true, 3);
     });
@@ -167,10 +167,10 @@ TEST_F(FrameSourceTest, VideoFileEndsInsteadOfReconnecting)
 
 TEST_F(FrameSourceTest, VideoFileFramesCarryTheirPositionInTheVideo)
 {
-    QTemporaryDir directory{};
-    QString const path{directory.filePath("clip.avi")};
+    TemporaryFolder const folder{};
+    std::string const path{folder / "clip.avi"};
     {
-        cv::VideoWriter writer{path.toStdString(),
+        cv::VideoWriter writer{path,
                                cv::VideoWriter::fourcc('M', 'J', 'P', 'G'),
                                20.0,
                                cv::Size(64, 64)};
@@ -181,24 +181,22 @@ TEST_F(FrameSourceTest, VideoFileFramesCarryTheirPositionInTheVideo)
         }
     }
 
-    std::vector<qint64> timestamps{};  // read only after stop() joined the thread
-    QObject::connect(
-        &source_,
-        &FrameSource::frameReady,
-        &source_,
-        [&](cv::Mat const&, qint64 timestampMs) { timestamps.push_back(timestampMs); },
-        Qt::DirectConnection);
+    std::vector<std::int64_t> timestamps{};  // read only after stop() joined the thread
+    events_.frameReady = [&](cv::Mat const&, std::int64_t timestampMs) {
+        timestamps.push_back(timestampMs);
+    };
+    source_.setEvents(events_);
     source_.start(path);
     EXPECT_TRUE(eventually([this] { return ended_ == 1; }));
     source_.stop();
-    EXPECT_EQ(timestamps, (std::vector<qint64>{0, 50, 100, 150, 200}));
+    EXPECT_EQ(timestamps, (std::vector<std::int64_t>{0, 50, 100, 150, 200}));
 }
 
 using Clock = std::chrono::steady_clock;
 
 TEST_F(FrameSourceTest, AnUnreachableCameraBlocksNeitherStartNorStop)
 {
-    source_.setOpener([this](QString const&) {
+    source_.setOpener([this](std::string const&) {
         ++opened_;
         while (!release_)
         {
@@ -216,9 +214,7 @@ TEST_F(FrameSourceTest, AnUnreachableCameraBlocksNeitherStartNorStop)
 
 TEST_F(FrameSourceTest, NothingFromAStoppedSourceReachesTheNextOne)
 {
-    int errors{0};
-    QObject::connect(&source_, &FrameSource::errorOccurred, &source_, [&] { ++errors; });
-    source_.setOpener([this](QString const& name) {
+    source_.setOpener([this](std::string const& name) {
         if (name == "rtsp://slow/stream")
         {
             ++opened_;
@@ -237,7 +233,7 @@ TEST_F(FrameSourceTest, NothingFromAStoppedSourceReachesTheNextOne)
     release_ = true;
     int const seen{frames_};
     EXPECT_TRUE(eventually([&] { return frames_ > seen + 50; }));
-    EXPECT_EQ(errors, 0);
+    EXPECT_TRUE(errors_.empty());
 
     source_.stop();
     int const stopped{frames_};
@@ -249,7 +245,7 @@ TEST_F(FrameSourceTest, NothingFromAStoppedSourceReachesTheNextOne)
 // user starts the next one. It must not stop the new video.
 TEST_F(FrameSourceTest, AQueuedEndOfAnOldVideoIsDropped)
 {
-    source_.setOpener([this](QString const&) {
+    source_.setOpener([this](std::string const&) {
         return std::make_unique<FakeCapture>(true, ++opened_ == 1 ? 3 : kEndless);
     });
     source_.start("/videos/a.avi");
@@ -285,11 +281,12 @@ TEST_F(FrameSourceTest, RestartingACameraWaitsUntilItIsReleased)
         std::atomic<int>& open_;
     };
     {
-        FrameSource camera{};
-        camera.setOpener([&](QString const&) { return std::make_unique<Device>(open, most); });
+        FrameSource camera{[this](EventLoop::Task task) { loop_.post(std::move(task)); }};
+        camera.setOpener([&](std::string const&) { return std::make_unique<Device>(open, most); });
         std::atomic<int> frames{0};
-        QObject::connect(
-            &camera, &FrameSource::frameReady, &camera, [&] { ++frames; }, Qt::DirectConnection);
+        FrameSource::Events events{};
+        events.frameReady = [&](cv::Mat const&, std::int64_t) { ++frames; };
+        camera.setEvents(events);
         for (int i{0}; i < 5; ++i)
         {
             int const before{frames};
@@ -303,26 +300,19 @@ TEST_F(FrameSourceTest, RestartingACameraWaitsUntilItIsReleased)
 
 TEST_F(FrameSourceTest, ErrorsDoNotShowThePassword)
 {
-    QString message{};
-    QObject::connect(&source_, &FrameSource::errorOccurred, &source_, [&](QString const& text) {
-        message = text;
-    });
-    source_.setOpener([](QString const&) { return std::make_unique<FakeCapture>(false, 0); });
+    source_.setOpener([](std::string const&) { return std::make_unique<FakeCapture>(false, 0); });
     source_.start("rtsp://admin:geheim@cam/live");
-    EXPECT_TRUE(eventually([&] { return !message.isEmpty(); }));
-    EXPECT_TRUE(message.contains("cam/live"));
-    EXPECT_FALSE(message.contains("geheim"));
+    EXPECT_TRUE(eventually([&] { return !errors_.empty(); }));
+    EXPECT_EQ(errors_, (std::vector<std::string>{"Cannot open source: rtsp://***@cam/live"}));
 }
 
 // Uses the real backends: they must not print the address to the console.
 TEST_F(FrameSourceTest, TheConsoleDoesNotShowThePassword)
 {
-    int errors{0};
-    QObject::connect(&source_, &FrameSource::errorOccurred, &source_, [&] { ++errors; });
     ::testing::internal::CaptureStderr();
     ::testing::internal::CaptureStdout();
     source_.start("http://admin:geheim@127.0.0.1:1/x.mjpg?token=geheim");
-    bool const failed{eventually([&] { return errors == 1; })};
+    bool const failed{eventually([&] { return errors_.size() == 1; })};
     std::string const printed{::testing::internal::GetCapturedStdout() +
                               ::testing::internal::GetCapturedStderr()};
     EXPECT_TRUE(failed);

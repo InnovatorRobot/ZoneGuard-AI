@@ -23,28 +23,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Qt 6
-            qt: qt6-base-dev qt6-multimedia-dev
-            type: Release
-            flags: -Wall -Wextra -Werror
-            run: ctest
-          - name: Qt 5
-            qt: qtbase5-dev qtmultimedia5-dev
+          - name: normal
             type: Release
             flags: -Wall -Wextra -Werror
             run: ctest
           - name: memory checks
-            qt: qt6-base-dev qt6-multimedia-dev
             type: RelWithDebInfo
             flags: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
             run: ctest
           - name: thread checks
-            qt: qt6-base-dev qt6-multimedia-dev
             type: RelWithDebInfo
             flags: -fsanitize=thread
             # Fixed addresses, which ThreadSanitizer needs on recent kernels.
-            # Qt is not built for ThreadSanitizer, so only the core is checked.
-            run: setarch -R ctest -E 'ui_tests|engine_tests'
+            run: setarch -R ctest
     env:
       LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/lsan.supp
       TSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/sanitizers/tsan.supp
@@ -57,7 +48,7 @@ jobs:
         timeout-minutes: 10
         run: |
           sudo apt-get update
-          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends ${{ matrix.qt }} libopencv-dev
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends libopencv-dev
       - name: Configure
         run: >
           cmake -S . -B build -DZONEGUARD_BUILD_TESTS=ON
@@ -86,16 +77,13 @@ jobs:
         timeout-minutes: 10
         run: |
           sudo apt-get update
-          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends qt6-base-dev qt6-multimedia-dev libopencv-dev clang-tidy
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends libopencv-dev clang-tidy
       - name: clang-tidy
         run: |
           cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-          # Generates the Qt moc files that the sources include.
-          cmake --build build --target zoneguard_vision_autogen zoneguard_engine_lib_autogen
-          # NewDeleteLeaks reports Qt's own invokeMethod; the memory checks find real leaks.
-          git ls-files 'src/core/*.cpp' 'src/vision/*.cpp' 'src/engine/*.cpp' src/ui/src/settings_store.cpp | xargs -P"$(nproc)" -n1 \
+          git ls-files 'src/core/*.cpp' 'src/vision/*.cpp' 'src/engine/*.cpp' | xargs -P"$(nproc)" -n1 \
             clang-tidy -p build --quiet --warnings-as-errors='*' \
-            --checks='-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions,-clang-analyzer-cplusplus.NewDeleteLeaks'
+            --checks='-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters,-bugprone-narrowing-conversions'
 
   desktop:
     name: Electron app
@@ -121,7 +109,7 @@ jobs:
         timeout-minutes: 10
         run: |
           sudo apt-get update
-          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends qt6-base-dev libopencv-dev xvfb
+          sudo apt-get install -y -o Acquire::Retries=3 --no-install-recommends libopencv-dev xvfb
       - name: Build the engine
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

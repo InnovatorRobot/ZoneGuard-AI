@@ -5,10 +5,6 @@
 #include <set>
 #include <utility>
 
-#include <QJsonDocument>
-#include <QMetaObject>
-#include <QTimer>
-
 #include "vision/source_address.h"
 
 namespace ZoneGuardAI
@@ -20,37 +16,41 @@ namespace
 constexpr int kProtocolVersion{7};
 constexpr std::size_t kMaxZones{100};
 
-QString const kStopped{QStringLiteral("stopped")};
-QString const kConnecting{QStringLiteral("connecting")};
-QString const kRunning{QStringLiteral("running")};
+std::string const kStopped{"stopped"};
+std::string const kConnecting{"connecting"};
+std::string const kRunning{"running"};
 
-QJsonObject typed(char const* type)
+/** Text without spaces around it. */
+std::string trimmed(std::string const& text)
 {
-    return {{QStringLiteral("type"), QLatin1String(type)}};
+    char const* const spaces{" \t\r\n\f\v"};
+    std::size_t const first{text.find_first_not_of(spaces)};
+    return first == std::string::npos
+               ? ""
+               : text.substr(first, text.find_last_not_of(spaces) - first + 1);
 }
 
-double numberIn(QJsonObject const& object, char const* key, double current, double low, double high)
+double limited(Json const& object, char const* key, double current, double low, double high)
 {
-    double const value{object.value(QLatin1String(key)).toDouble(current)};
-    return std::isfinite(value) ? std::clamp(value, low, high) : current;
+    return std::clamp(numberIn(object, key, current), low, high);
 }
 
-QString kindOf(Core::AlertType type)
+char const* kindOf(Core::AlertType type)
 {
     switch (type)
     {
         case Core::AlertType::Fall:
-            return QStringLiteral("fall");
+            return "fall";
         case Core::AlertType::PersonOnGround:
-            return QStringLiteral("ground");
+            return "ground";
         case Core::AlertType::Entry:
-            return QStringLiteral("entry");
+            return "entry";
         case Core::AlertType::LongStay:
-            return QStringLiteral("stay");
+            return "stay";
         case Core::AlertType::Absence:
             break;
     }
-    return QStringLiteral("absence");
+    return "absence";
 }
 
 char const* describe(Core::PolygonProblem problem)
@@ -71,16 +71,13 @@ char const* describe(Core::PolygonProblem problem)
 }  // namespace
 
 Engine::Engine(MessageWriter::Sink sink,
-               QString const& modelsDir,
-               QString const& settingsPath,
-               QObject* parent) :
-    QObject(parent),
+               std::string const& modelsDir,
+               std::string const& settingsPath) :
     writer_{std::move(sink)},
-    source_{new Vision::FrameSource(this)},
-    store_{settingsPath},
-    save_timer_{new QTimer(this)}
+    source_{[this](EventLoop::Task task) { loop_.post(std::move(task)); }},
+    store_{settingsPath}
 {
-    models_ready_ = pipeline_.loadModels(modelsDir.toStdString());
+    models_ready_ = pipeline_.loadModels(modelsDir);
 
     pipeline_.setResultCallback([this](cv::Mat const& frame,
                                        std::vector<Core::Person> const& people,
@@ -90,90 +87,58 @@ Engine::Engine(MessageWriter::Sink sink,
         {
             return;  // processed after the source was stopped
         }
-        QJsonArray list{};
+        Json list = Json::array();
         for (Core::Person const& person : people)
         {
-            list.append(QJsonObject{{QStringLiteral("id"), person.trackId},
-                                    {QStringLiteral("x"), static_cast<double>(person.box.x)},
-                                    {QStringLiteral("y"), static_cast<double>(person.box.y)},
-                                    {QStringLiteral("w"), static_cast<double>(person.box.width)},
-                                    {QStringLiteral("h"), static_cast<double>(person.box.height)},
-                                    {QStringLiteral("alarm"), person.alarm}});
-        }
-        QJsonArray zoneIds{};
-        for (std::int32_t const id : alarmZoneIds)
-        {
-            zoneIds.append(id);
+            list.push_back({{"id", person.trackId},
+                            {"x", person.box.x},
+                            {"y", person.box.y},
+                            {"w", person.box.width},
+                            {"h", person.box.height},
+                            {"alarm", person.alarm}});
         }
         writer_.sendFrame(frame,
-                          {{QStringLiteral("width"), frame.cols},
-                           {QStringLiteral("height"), frame.rows},
-                           {QStringLiteral("people"), list},
-                           {QStringLiteral("alarmZones"), zoneIds}});
+                          {{"width", frame.cols},
+                           {"height", frame.rows},
+                           {"people", list},
+                           {"alarmZones", alarmZoneIds}});
     });
     pipeline_.setAlertCallback([this](Core::Alert const& alert) { onAlert(alert); });
     pipeline_.setHealthCallback([this](std::string const& problem) {
-        QMetaObject::invokeMethod(
-            this,
-            [this, text = QString::fromStdString(problem)] {
-                model_problem_ = text;
-                sendProblems();
-            },
-            Qt::QueuedConnection);
+        loop_.post([this, problem] {
+            model_problem_ = problem;
+            sendProblems();
+        });
     });
     pipeline_.setLowFrameRateCallback([this](double fps) {
-        QMetaObject::invokeMethod(
-            this,
-            [this, fps] {
-                slow_fps_ = (phase_ == kRunning) ? fps : 0.0;
-                sendProblems();
-            },
-            Qt::QueuedConnection);
+        loop_.post([this, fps] {
+            slow_fps_ = (phase_ == kRunning) ? fps : 0.0;
+            sendProblems();
+        });
     });
 
-    // Both on the capture thread, so frames go straight to the detection.
-    connect(
-        source_,
-        &Vision::FrameSource::frameReady,
-        this,
-        [this](cv::Mat const& frame, qint64 timestampMs) { pipeline_.submit(frame, timestampMs); },
-        Qt::DirectConnection);
+    Vision::FrameSource::Events events{};
+    // The first two on the capture thread, so frames go straight to the detection.
+    events.frameReady = [this](cv::Mat const& frame, std::int64_t timestampMs) {
+        pipeline_.submit(frame, timestampMs);
+    };
     // Every frame of a file is processed; a camera skips frames to stay live.
-    connect(
-        source_,
-        &Vision::FrameSource::opened,
-        this,
-        [this](bool isFile) { pipeline_.setDropOldFrames(!isFile); },
-        Qt::DirectConnection);
-
-    connect(source_, &Vision::FrameSource::started, this, [this] {
+    events.opened  = [this](bool isFile) { pipeline_.setDropOldFrames(!isFile); };
+    events.started = [this] {
         last_result_ms_.store(Core::NotificationClient::steadyNowMs());
         setPhase(kRunning);
-    });
-    connect(source_, &Vision::FrameSource::sourceEnded, this, [this] {
-        setPhase(kStopped, {}, /*ended=*/true);
-    });
-    connect(source_, &Vision::FrameSource::errorOccurred, this, [this](QString const& message) {
-        setPhase(kStopped, message);
-    });
-    connect(source_, &Vision::FrameSource::connectionLost, this, [this] {
+    };
+    events.sourceEnded    = [this] { setPhase(kStopped, {}, /*ended=*/true); };
+    events.errorOccurred  = [this](std::string const& message) { setPhase(kStopped, message); };
+    events.connectionLost = [this] {
         camera_lost_ = true;
         sendProblems();
-    });
-    connect(source_, &Vision::FrameSource::offline, this, [this] {
-        QJsonObject message{typed("alert")};
-        message.insert(QStringLiteral("kind"), QStringLiteral("offline"));
-        writer_.send(message);
-    });
-    connect(source_, &Vision::FrameSource::reconnected, this, &Engine::onReconnected);
+    };
+    events.offline     = [this] { writer_.send({{"type", "alert"}, {"kind", "offline"}}); };
+    events.reconnected = [this](std::int64_t outageMs) { onReconnected(outageMs); };
+    source_.setEvents(std::move(events));
 
-    save_timer_->setSingleShot(true);
-    save_timer_->setInterval(500);
-    connect(save_timer_, &QTimer::timeout, this, &Engine::saveNow);
-
-    auto* const progress_timer{new QTimer(this)};
-    connect(progress_timer, &QTimer::timeout, this, &Engine::checkProgress);
-    progress_timer->start(1000);
+    loop_.startTimer(std::chrono::seconds{1}, /*repeat=*/true, [this] { checkProgress(); });
 
     settings_ = store_.load(settings_problem_);
     if (auto const saved = settings_.zones.find(settings_.lastSourceKey);
@@ -185,16 +150,12 @@ Engine::Engine(MessageWriter::Sink sink,
     pipeline_.setZones(zones_);
     pipeline_.start();
 
-    QJsonArray problems{};
+    Json problems = Json::array();
     for (auto const& [path, reason] : pipeline_.modelProblems())
     {
-        problems.append(QJsonObject{{QStringLiteral("path"), QString::fromStdString(path)},
-                                    {QStringLiteral("reason"), QString::fromStdString(reason)}});
+        problems.push_back({{"path", path}, {"reason", reason}});
     }
-    QJsonObject ready{typed("ready")};
-    ready.insert(QStringLiteral("protocol"), kProtocolVersion);
-    ready.insert(QStringLiteral("modelProblems"), problems);
-    writer_.send(ready);
+    writer_.send({{"type", "ready"}, {"protocol", kProtocolVersion}, {"modelProblems", problems}});
     sendSettings();
     sendProblems();
     sendState();
@@ -202,44 +163,47 @@ Engine::Engine(MessageWriter::Sink sink,
 
 Engine::~Engine()
 {
-    if (save_timer_->isActive())
+    if (save_timer_ != 0)
     {
         saveNow();
     }
-    source_->stop();
+    source_.stop();
     pipeline_.stop();
 }
 
-void Engine::handle(QByteArray const& command)
+void Engine::post(std::string command)
 {
-    QJsonObject const message{QJsonDocument::fromJson(command).object()};
-    QString const type{message.value(QStringLiteral("type")).toString()};
-    if (type == QStringLiteral("start"))
+    loop_.post([this, text = std::move(command)] { handle(text); });
+}
+
+void Engine::handle(std::string const& command)
+{
+    Json const message = parseJson(command);
+    std::string const type{textIn(message, "type")};
+    if (type == "start")
     {
-        startSource(message.value(QStringLiteral("source")).toString().trimmed());
+        startSource(trimmed(textIn(message, "source")));
     }
-    else if (type == QStringLiteral("stop"))
+    else if (type == "stop")
     {
         stopSource();
     }
-    else if (type == QStringLiteral("setZones"))
+    else if (type == "setZones")
     {
-        setZones(message.value(QStringLiteral("zones")));
+        setZones(part(message, "zones"));
     }
-    else if (type == QStringLiteral("setSettings"))
+    else if (type == "setSettings")
     {
-        setSettings(message.value(QStringLiteral("settings")).toObject());
+        setSettings(part(message, "settings"));
     }
     else
     {
         // The command may hold a camera password, so it is not repeated here.
-        QJsonObject error{typed("error")};
-        error.insert(QStringLiteral("message"), QStringLiteral("Unknown command"));
-        writer_.send(error);
+        writer_.send({{"type", "error"}, {"message", "Unknown command"}});
     }
 }
 
-void Engine::startSource(QString source)
+void Engine::startSource(std::string source)
 {
     if (phase_ != kStopped)
     {
@@ -247,12 +211,12 @@ void Engine::startSource(QString source)
     }
     if (!models_ready_)
     {
-        sendState(QStringLiteral("Fall detection is unavailable: models are missing or do not fit"));
+        sendState("Fall detection is unavailable: models are missing or do not fit");
         return;
     }
-    if (source.isEmpty())
+    if (source.empty())
     {
-        sendState(QStringLiteral("Choose a camera or video first"));
+        sendState("Choose a camera or video first");
         return;
     }
     if (Vision::hasHiddenSecrets(source))
@@ -260,8 +224,7 @@ void Engine::startSource(QString source)
         // Apps only know the address without its password; use the real one.
         if (source != Vision::hideSecrets(current_source_))
         {
-            sendState(QStringLiteral(
-                "Type the full camera address again. Passwords are not saved."));
+            sendState("Type the full camera address again. Passwords are not saved.");
             return;
         }
         source = current_source_;
@@ -274,21 +237,21 @@ void Engine::startSource(QString source)
     auto const saved{settings_.zones.find(settings_.lastSourceKey)};
     zones_ = (saved != settings_.zones.end()) ? saved->second : std::vector<Core::Zone>{};
     pipeline_.setZones(zones_);
-    save_timer_->start();
+    saveSoon();
 
     // People tracked in the previous video must not carry over.
     pipeline_.reset();
     setPhase(kConnecting);
-    source_->start(source);
+    source_.start(source);
 }
 
 void Engine::stopSource()
 {
-    source_->stop();
+    source_.stop();
     setPhase(kStopped);
 }
 
-void Engine::setPhase(QString const& phase, QString const& error, bool ended)
+void Engine::setPhase(std::string const& phase, std::string const& error, bool ended)
 {
     phase_ = phase;
     showing_frames_.store(phase == kRunning);
@@ -303,58 +266,57 @@ void Engine::setPhase(QString const& phase, QString const& error, bool ended)
     sendState(error, ended);
 }
 
-void Engine::setZones(QJsonValue const& value)
+void Engine::setZones(Json const& list)
 {
-    QJsonArray const list = value.toArray();
     std::vector<Core::Zone> zones{};
     std::set<std::int32_t> ids{};
-    QString problem{};
-    if (!value.isArray() || static_cast<std::size_t>(list.size()) > kMaxZones)
+    std::string problem{};
+    if (!list.is_array() || list.size() > kMaxZones)
     {
-        problem = QStringLiteral("The zones cannot be used");
+        sendZones("The zones cannot be used");
+        return;
     }
-    for (QJsonValue const& item : list)
+    for (Json const& item : list)
     {
-        std::optional<Core::Zone> zone{UI::zoneFromJson(item)};
+        std::optional<Core::Zone> zone{zoneFromJson(item)};
         if (!zone || !ids.insert(zone->id).second)
         {
-            problem = QStringLiteral("The zones cannot be used");
+            problem = "The zones cannot be used";
             break;
         }
         Core::PolygonProblem const shape{Core::findProblem(zone->polygon)};
         if (shape != Core::PolygonProblem::None)
         {
-            problem = QLatin1String(describe(shape));
+            problem = describe(shape);
             break;
         }
         zones.push_back(std::move(*zone));
     }
 
     // All or nothing: a zone that is dropped silently would not be monitored.
-    if (problem.isEmpty())
+    if (problem.empty())
     {
         zones_ = std::move(zones);
         pipeline_.setZones(zones_);
         settings_.zones[settings_.lastSourceKey] = zones_;
-        save_timer_->start();
+        saveSoon();
     }
     sendZones(problem);
 }
 
-void Engine::setSettings(QJsonObject const& changes)
+void Engine::setSettings(Json const& changes)
 {
     settings_.cooldownSeconds = static_cast<int>(
-        std::lround(numberIn(changes, "cooldownSeconds", settings_.cooldownSeconds, 0.0, 600.0)));
-    settings_.soundEnabled = changes.value(QStringLiteral("sound")).toBool(settings_.soundEnabled);
-    settings_.desktopEnabled =
-        changes.value(QStringLiteral("desktop")).toBool(settings_.desktopEnabled);
+        std::lround(limited(changes, "cooldownSeconds", settings_.cooldownSeconds, 0.0, 600.0)));
+    settings_.soundEnabled   = boolIn(changes, "sound", settings_.soundEnabled);
+    settings_.desktopEnabled = boolIn(changes, "desktop", settings_.desktopEnabled);
 
     Core::FallSettings& fall{settings_.fall};
-    fall.confirmMs    = numberIn(changes, "confirmMs", fall.confirmMs, 0.0, 5000.0);
-    fall.lyingAlertMs = numberIn(changes, "lyingAlertMs", fall.lyingAlertMs, 1000.0, 3600000.0);
+    fall.confirmMs    = limited(changes, "confirmMs", fall.confirmMs, 0.0, 5000.0);
+    fall.lyingAlertMs = limited(changes, "lyingAlertMs", fall.lyingAlertMs, 1000.0, 3600000.0);
 
     applySettings();
-    save_timer_->start();
+    saveSoon();
     sendSettings();
 }
 
@@ -364,10 +326,18 @@ void Engine::applySettings()
     pipeline_.setFallSettings(settings_.fall);
 }
 
+void Engine::saveSoon()
+{
+    // Many changes shortly after each other are saved once.
+    loop_.stopTimer(save_timer_);
+    save_timer_ =
+        loop_.startTimer(std::chrono::milliseconds{500}, /*repeat=*/false, [this] { saveNow(); });
+}
+
 void Engine::saveNow()
 {
-    save_timer_->stop();
-    QString const problem{store_.save(settings_)};
+    loop_.stopTimer(std::exchange(save_timer_, 0));
+    std::string const problem{store_.save(settings_)};
     if (problem != save_problem_)
     {
         save_problem_ = problem;
@@ -378,22 +348,22 @@ void Engine::saveNow()
 void Engine::onAlert(Core::Alert const& alert)
 {
     // On the worker thread, so an alert never waits for anything else.
-    QJsonObject message{typed("alert")};
-    message.insert(QStringLiteral("kind"), kindOf(alert.type));
+    Json message = {{"type", "alert"},
+                    {"kind", kindOf(alert.type)},
+                    {"zoneId", alert.zoneId},
+                    {"zone", alert.zoneName}};
     if (alert.type != Core::AlertType::Absence)
     {
-        message.insert(QStringLiteral("person"), alert.trackId);
+        message["person"] = alert.trackId;
     }
-    message.insert(QStringLiteral("zoneId"), alert.zoneId);
-    message.insert(QStringLiteral("zone"), QString::fromStdString(alert.zoneName));
     writer_.send(message);
 }
 
-void Engine::onReconnected(qint64 outageMs)
+void Engine::onReconnected(std::int64_t outageMs)
 {
     // After a short gap the same people are still there, so keep their history:
     // the gap may have been in the middle of a fall.
-    constexpr qint64 kKeepTracksMs{5000};
+    constexpr std::int64_t kKeepTracksMs{5000};
     if (outageMs > kKeepTracksMs)
     {
         pipeline_.resetAfterOutage(outageMs);
@@ -406,7 +376,7 @@ void Engine::onReconnected(qint64 outageMs)
 void Engine::checkProgress()
 {
     // Tells the app that this program still works.
-    writer_.send(typed("alive"));
+    writer_.send(Json::object({{"type", "alive"}}));
 
     bool const stalled{phase_ == kRunning && !camera_lost_ &&
                        Core::NotificationClient::steadyNowMs() - last_result_ms_.load() >
@@ -418,62 +388,55 @@ void Engine::checkProgress()
     }
 }
 
-void Engine::sendState(QString const& error, bool ended)
+void Engine::sendState(std::string const& error, bool ended)
 {
-    QJsonObject message{typed("state")};
-    message.insert(QStringLiteral("phase"), phase_);
-    message.insert(QStringLiteral("source"), settings_.lastSource);
-    message.insert(QStringLiteral("sourceKey"), settings_.lastSourceKey);
-    message.insert(QStringLiteral("zones"), zonesJson());
-    message.insert(QStringLiteral("error"), error);
-    message.insert(QStringLiteral("ended"), ended);
-    writer_.send(message);
+    writer_.send({{"type", "state"},
+                  {"phase", phase_},
+                  {"source", settings_.lastSource},
+                  {"sourceKey", settings_.lastSourceKey},
+                  {"zones", zonesJson()},
+                  {"error", error},
+                  {"ended", ended}});
 }
 
-void Engine::sendZones(QString const& problem)
+void Engine::sendZones(std::string const& problem)
 {
-    QJsonObject message{typed("zones")};
-    message.insert(QStringLiteral("zones"), zonesJson());
-    message.insert(QStringLiteral("problem"), problem);
-    writer_.send(message);
+    writer_.send({{"type", "zones"}, {"zones", zonesJson()}, {"problem", problem}});
 }
 
 void Engine::sendSettings()
 {
-    QJsonObject message{typed("settings")};
-    message.insert(QStringLiteral("settings"), settingsJson());
-    writer_.send(message);
+    writer_.send({{"type", "settings"}, {"settings", settingsJson()}});
 }
 
 void Engine::sendProblems()
 {
-    QJsonObject message{typed("problems")};
-    message.insert(QStringLiteral("model"), model_problem_);
-    message.insert(QStringLiteral("cameraLost"), camera_lost_);
-    message.insert(QStringLiteral("stalled"), stalled_);
-    message.insert(QStringLiteral("slowFps"), slow_fps_);
-    message.insert(QStringLiteral("settings"), settings_problem_);
-    message.insert(QStringLiteral("save"), save_problem_);
-    writer_.send(message);
+    writer_.send({{"type", "problems"},
+                  {"model", model_problem_},
+                  {"cameraLost", camera_lost_},
+                  {"stalled", stalled_},
+                  {"slowFps", slow_fps_},
+                  {"settings", settings_problem_},
+                  {"save", save_problem_}});
 }
 
-QJsonArray Engine::zonesJson() const
+Json Engine::zonesJson() const
 {
-    QJsonArray list{};
+    Json list = Json::array();
     for (Core::Zone const& zone : zones_)
     {
-        list.append(UI::zoneToJson(zone));
+        list.push_back(zoneToJson(zone));
     }
     return list;
 }
 
-QJsonObject Engine::settingsJson() const
+Json Engine::settingsJson() const
 {
-    return {{QStringLiteral("cooldownSeconds"), settings_.cooldownSeconds},
-            {QStringLiteral("sound"), settings_.soundEnabled},
-            {QStringLiteral("desktop"), settings_.desktopEnabled},
-            {QStringLiteral("confirmMs"), settings_.fall.confirmMs},
-            {QStringLiteral("lyingAlertMs"), settings_.fall.lyingAlertMs}};
+    return {{"cooldownSeconds", settings_.cooldownSeconds},
+            {"sound", settings_.soundEnabled},
+            {"desktop", settings_.desktopEnabled},
+            {"confirmMs", settings_.fall.confirmMs},
+            {"lyingAlertMs", settings_.fall.lyingAlertMs}};
 }
 
 }  // namespace Engine

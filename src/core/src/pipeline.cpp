@@ -12,7 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include "core/drawing.h"
 #include "core/duplicates.h"
 #include "core/manifest.h"
 
@@ -93,21 +92,6 @@ TrackInput toTrackInput(Detection const& detection, Pose const& pose)
         person.confidence        = certainty / static_cast<float>(pose.keypoints.size());
     }
     return person;
-}
-
-/** For example "Person 3, falling (Kitchen)". */
-std::string describePerson(std::int32_t id,
-                           ActionKind kind,
-                           std::vector<ZoneMonitor::Area> const& alarmAreas)
-{
-    std::string text{"Person " + std::to_string(id)};
-    text += kind == ActionKind::Fall ? ", falling" : kind == ActionKind::Lying ? ", lying" : "";
-    std::string places{};
-    for (ZoneMonitor::Area const& area : alarmAreas)
-    {
-        places += (places.empty() ? "" : ", ") + area.name;
-    }
-    return places.empty() ? text : text + " (" + places + ")";
 }
 }  // namespace
 
@@ -241,22 +225,10 @@ void Pipeline::setDropOldFrames(bool drop)
     consumed_cv_.notify_all();
 }
 
-void Pipeline::setFrameCallback(FrameCallback callback)
-{
-    std::lock_guard<std::mutex> lock{mutex_};
-    frame_callback_ = std::move(callback);
-}
-
 void Pipeline::setResultCallback(ResultCallback callback)
 {
     std::lock_guard<std::mutex> lock{mutex_};
     result_callback_ = std::move(callback);
-}
-
-void Pipeline::setStatsCallback(StatsCallback callback)
-{
-    std::lock_guard<std::mutex> lock{mutex_};
-    stats_callback_ = std::move(callback);
 }
 
 void Pipeline::setZones(std::vector<Zone> zones)
@@ -466,56 +438,27 @@ void Pipeline::run()
         updateFrameRate(timestampMs);
         double const elapsedMs{elapsedSince(timestampMs)};
 
-        std::int32_t numDetections{0};
-        double inferenceMs{0.0};
         std::vector<std::int32_t> alarmZoneIds{};
         std::vector<Person> people{};
 
-        FrameCallback frameCallback;
         ResultCallback resultCallback;
-        StatsCallback statsCallback;
         {
             std::lock_guard<std::mutex> lock{mutex_};
-            frameCallback  = frame_callback_;
             resultCallback = result_callback_;
-            statsCallback  = stats_callback_;
         }
-        cv::Mat const annotated{process(frame,
-                                        elapsedMs,
-                                        static_cast<bool>(frameCallback),
-                                        numDetections,
-                                        inferenceMs,
-                                        people,
-                                        alarmZoneIds)};
-
-        if (frameCallback)
-        {
-            frameCallback(annotated, alarmZoneIds);
-        }
+        process(frame, elapsedMs, people, alarmZoneIds);
         if (resultCallback)
         {
             resultCallback(frame, people, alarmZoneIds);
         }
-        if (statsCallback)
-        {
-            statsCallback(numDetections, inferenceMs);
-        }
     }
 }
 
-cv::Mat Pipeline::process(cv::Mat const& bgr,
-                          double elapsedMs,
-                          bool draw,
-                          std::int32_t& numDetections,
-                          double& inferenceMs,
-                          std::vector<Person>& people,
-                          std::vector<std::int32_t>& alarmZoneIds)
+void Pipeline::process(cv::Mat const& bgr,
+                       double elapsedMs,
+                       std::vector<Person>& people,
+                       std::vector<std::int32_t>& alarmZoneIds)
 {
-    cv::Mat canvas{bgr};  // shared until we draw; clone only if we annotate
-
-    numDetections = 0;
-    inferenceMs   = 0.0;
-
     // Snapshot the zones and fall settings once so the worker evaluates them
     // lock-free.
     ZoneMonitor monitor{};
@@ -555,7 +498,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             quiet_scene_.looked(detections.empty() && tracker_.tracks().empty() &&
                                 !detector_.lastRunFailed());
         }
-        numDetections = static_cast<std::int32_t>(detections.size());
         auto const tDetect{std::chrono::steady_clock::now()};
 
         // Move the tracks on, then also look where a track expects a
@@ -571,13 +513,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
             recordStage("pose", pose_estimator_.lastRunFailed());
         }
         auto const t1{std::chrono::steady_clock::now()};
-
-        inferenceMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
-
-        if (draw)
-        {
-            canvas = bgr.clone();
-        }
 
         if (pose_loaded_)
         {
@@ -810,16 +745,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                         notify(area);
                     }
                 }
-
-                if (draw)
-                {
-                    Core::draw(canvas,
-                               {box,
-                                track.latestPose(),
-                                describePerson(track.id(), kinds[i], alarmAreas),
-                                kinds[i],
-                                isAlert});
-                }
             }
         }
 
@@ -836,8 +761,6 @@ cv::Mat Pipeline::process(cv::Mat const& bgr,
                       << " total=" << ms(t0, tEnd) << " people=" << people.size() << std::endl;
         }
     }
-
-    return canvas;
 }
 
 }  // namespace Core

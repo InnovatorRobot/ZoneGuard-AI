@@ -58,7 +58,8 @@ speed, which is safe but saves nothing.
 ## Measure your computer
 
 ```bash
-ZONEGUARD_SPEED=1 ./build/zoneguard
+cd desktop
+ZONEGUARD_LOG=1 ZONEGUARD_SPEED=1 npm start
 ```
 
 This prints the milliseconds of each step for every picture.
@@ -75,7 +76,8 @@ Not tested on a real graphics card yet, only that the app falls back to the CPU.
    ```bash
    cmake -S . -B build-gpu -DONNXRUNTIME_ROOT=/path/to/onnxruntime-linux-x64-gpu-1.17.1
    cmake --build build-gpu -j
-   ZONEGUARD_DEVICE=cuda ./build-gpu/zoneguard
+   cd desktop
+   ZONEGUARD_ENGINE=../build-gpu/zoneguard-engine ZONEGUARD_DEVICE=cuda npm start
    ```
 
 If the card can't be used, the log says "No graphics card" with the reason, and the

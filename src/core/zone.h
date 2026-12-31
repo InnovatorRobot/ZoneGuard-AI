@@ -70,9 +70,8 @@ PolygonProblem findProblem(std::vector<cv::Point2f> const& polygon);
 /**
  * Holds the configured monitoring zones and answers containment queries.
  *
- * Qt-free; geometry uses OpenCV so the vision core stays reusable. The UI owns
- * the zone definitions and pushes them to the pipeline; the pipeline copies a
- * `ZoneMonitor` snapshot per frame for lock-free evaluation.
+ * The engine owns the zone definitions and pushes them to the pipeline, which copies
+ * a `ZoneMonitor` snapshot per frame for lock-free evaluation.
  */
 class ZoneMonitor
 {

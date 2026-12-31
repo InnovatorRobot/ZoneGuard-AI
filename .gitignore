@@ -79,7 +79,6 @@ models/onnx/**/*.onnx
 models/onnx/**/*.onnx.data
 
 DesignNotes.md
-.qtcreator
 Detail.md
 DL_Models.md
 

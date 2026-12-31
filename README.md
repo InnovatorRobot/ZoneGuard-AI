@@ -23,7 +23,7 @@ faces blurred. The alarm sound was added afterwards. One demo says little about 
 - **Time limit**: an alert when somebody stays in an area for too long.
 - **Nobody seen**: an alert when nobody was in a room for hours, for example for a
   relative who lives alone.
-- **Several cameras** (new app): up to six side by side, each with its own zones. Alerts
+- **Several cameras**: up to six side by side, each with its own zones. Alerts
   name the camera. See [Several cameras](#several-cameras) for how many your computer can manage.
 - **Zones**: monitor an area, allow lying down on a bed or sofa, or ignore a spot.
 - **Alerts**: a red bar, an alarm sound and a desktop notification, until you
@@ -63,17 +63,11 @@ More in [docs/models.md](docs/models.md).
 **ZoneGuard misses some falls and raises false alarms.** Don't rely on it alone for
 somebody's safety. [docs/falls.md](docs/falls.md) says how well it works and where it fails.
 
-## Two apps
-
-| | New app | Qt app |
-|---|---|---|
-| Where | [`desktop/`](desktop/README.md) (Electron) | `src/ui/` (Qt Widgets) |
-| Get it | installer for Ubuntu 24.04 | build it yourself, see below |
-
-Both use the same C++ detection, zones and settings. The Qt app stays until the new
-one is ready. Don't run both at once: they share one settings file.
-
 ## How it works
+
+The window is an [Electron](https://www.electronjs.org) app in [`desktop/`](desktop/README.md).
+For each camera it starts a program without a window, written in C++, that finds people and
+recognises falls. [docs/engine-protocol.md](docs/engine-protocol.md) describes how they talk.
 
 ZoneGuard follows the steps of the original `Human-Falling-Detect-Tracks` project (find
 people, find their joints, see what they do) in C++ with ONNX Runtime. It also
@@ -116,7 +110,7 @@ Select a zone in the list to rename it and to choose its type:
 - **Monitor**: falls and long lying raise alerts.
 - **No entry** (pool, workshop): somebody standing there for half a second raises an
   alert, once per visit. What counts is where the feet are, so draw the zone on the floor.
-  In the new app you can limit this to certain times, for example 22:00 to 06:00 on the
+  You can limit this to certain times, for example 22:00 to 06:00 on the
   clock of this computer. Falls raise alerts at any time.
 - **Time limit** (front door, stairs): staying longer than the chosen minutes raises an
   alert, once per stay; the feet count here too. If the camera loses sight of somebody, the
@@ -124,7 +118,7 @@ Select a zone in the list to rename it and to choose its type:
   takes over the place unseen can get the time of the person before. The time starts again
   after two seconds outside the zone, and when ZoneGuard is started again.
 - **Nobody seen** (a whole room): an alert when nobody was in the zone for the chosen hours,
-  once per absence. In the new app you can limit it to certain times, for example 08:00 to
+  once per absence. You can limit it to certain times, for example 08:00 to
   22:00; the time then starts from zero every day. It pauses while the camera is lost or a
   model fails, and starts again when ZoneGuard is started again. In the dark nobody is
   seen either, and a coat on a chair can be mistaken for a person.
@@ -135,7 +129,7 @@ If there is no **Monitor** zone, the rest of the frame stays monitored.
 
 ## Several cameras
 
-In the new app, **Settings → Add camera** adds another camera or video. Then you see all
+**Settings → Add camera** adds another camera or video. Then you see all
 of them side by side; click one to see it large and to draw its zones. **Settings** is also
 where you name and remove them.
 
@@ -157,8 +151,7 @@ camera is too slow.
 A red bar above the video shows the latest alert until you press **Acknowledge**,
 which also stops the alarm sound.
 
-The **Alerts** tab keeps the list, in the new app also after a restart. There you can mark a false
-alarm, export everything as a table for a spreadsheet, or delete it. Alerts are
+The **Alerts** tab keeps the list, also after a restart. There you can mark a false alarm, export everything as a table for a spreadsheet, or delete it. Alerts are
 deleted after 30 days; **Settings** changes that. Alerts that nobody has acknowledged
 stay until somebody does.
 
@@ -170,7 +163,7 @@ alert** to check that you can hear and see them on your computer.
 
 ### Alerts on your phone
 
-In the new app, **Settings → Send alerts to a phone** uses [ntfy](https://ntfy.sh),
+**Settings → Send alerts to a phone** uses [ntfy](https://ntfy.sh),
 a free app that needs no account. It is off until you switch it on.
 
 1. Install **ntfy** on the phone.
@@ -232,7 +225,7 @@ as an alarm button.
 - One picture per alert is saved only if you switch that on.
 - Zones, settings and the camera address, without its password, are saved in one
   file for each camera, see [Saved zones and settings](#saved-zones-and-settings).
-- The new app saves alerts with their time, zone, person number, score and camera, and
+- ZoneGuard saves alerts with their time, zone, person number, score and camera, and
   deletes them after 30 days. They and the pictures are in `~/.config/ZoneGuard/history` on Linux.
   Other users of the computer can't open them, but they are not encrypted. Tables you
   export are not deleted automatically.
@@ -265,75 +258,24 @@ Zones are saved per camera or video, together with the settings, in
 Linux). If that file is damaged, the app says so, keeps it as
 `settings.json.damaged` and monitors the full frame.
 
-The new app uses this file for its first camera. Each further camera has its own file in
+This file is for the first camera. Each further camera has its own file in
 `~/.config/ZoneGuard/cameras`, which is deleted when you remove the camera.
 
-## Build and run the Qt app
+## Build it yourself
 
-Prerequisites:
+You need CMake 3.16, a C++17 compiler, OpenCV 4 and Node.js 22.12 or newer.
+[desktop/README.md](desktop/README.md) has the steps to run the app and to build the
+package. CMake downloads ONNX Runtime and a small JSON library and checks both. The download
+of ONNX Runtime is for Linux on x86-64 only; for others set `ONNXRUNTIME_ROOT`.
 
-- CMake >= 3.16
-- C++17 compiler
-- **Qt6 or Qt5** (Widgets)
-- **OpenCV 4**
-- **Qt Multimedia** (optional, plays the alarm sound; without it only the system
-  beep is used). On Ubuntu: `qt6-multimedia-dev` or `qtmultimedia5-dev`
+These variables change how ZoneGuard works:
 
-Notes:
-
-- ONNX Runtime is downloaded and verified by CMake unless `ONNXRUNTIME_ROOT` is set.
-  The download is for Linux on x86-64 only.
-- Run commands from the repo root (`ZoneGuard-AI/`).
-
-### 1) Configure
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-```
-
-### 2) Build
-
-```bash
-cmake --build build -j
-```
-
-### 3) Run
-
-```bash
-./build/zoneguard
-```
-
-Enter a **source** in the toolbar:
-
-- camera index: `0`
-- local video file path
-- stream URL: `rtsp://...` or `http://...`
-
-Then press **Start**. Opening a camera can take a few seconds; **Cancel** stops
-waiting at any time.
-
-Once started, the window shows a camera address without its login details, and
-passwords are never saved. After restarting the app, type the full address again
-for a camera that needs a password.
-
-### Optional: override models directory at runtime
-
-```bash
-ZONEGUARD_MODELS_DIR=/absolute/path/to/models/onnx ./build/zoneguard
-```
-
-### Optional: speed and graphics card
-
-`ZONEGUARD_SPEED=1` prints how long each step takes, and `ZONEGUARD_DEVICE=cuda` uses
-an NVIDIA graphics card. See [docs/speed.md](docs/speed.md).
-
-### Clean rebuild
-
-```bash
-rm -rf build
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-```
+| Variable | Meaning |
+|---|---|
+| `ZONEGUARD_MODELS_DIR` | Another folder with the models |
+| `ZONEGUARD_DEVICE=cuda` | Use an NVIDIA graphics card, see [docs/speed.md](docs/speed.md) |
+| `ZONEGUARD_LOG=1` | Print what the detection reports |
+| `ZONEGUARD_SPEED=1` | With `ZONEGUARD_LOG=1`: also print how long each step takes |
 
 ## Tests
 
@@ -347,17 +289,16 @@ The tests use tiny stand-in models from `tests/data`, so they need no real
 weights. They check the logic, not detection accuracy. GoogleTest is downloaded
 if it is not installed.
 
-`.github/workflows/ci.yml` runs these tests with Qt 5 and Qt 6, plus memory and thread
-checks, clang-tidy, Python lint and the tests of the Electron app. It is **switched off at
+`.github/workflows/ci.yml` runs these tests, plus memory and thread checks, clang-tidy, Python lint and the tests of the Electron app. It is **switched off at
 the moment**, so run the tests yourself before you change `main`. To switch it on again:
 GitHub → **Actions** → **CI** → **Enable workflow**.
 
 ## Troubleshooting
 
 - **"Fall detection is unavailable"**: the app needs `detector.onnx` and `pose.onnx`.
-  Get them with `python3 tools/get_models.py models/onnx` (for the Qt app; without the
-  folder for the installed app). Start stays disabled until both load. The message says for each model whether its file is missing or why it does
-  not fit. Keep the `*.manifest.json` of a model beside it: it holds the sizes, limits and
+  Get them with `python3 tools/get_models.py models/onnx` (without the folder for
+  the installed app). Start stays disabled until both load. The message says for each model
+  whether its file is missing or why it does not fit. Keep the `*.manifest.json` of a model beside it: it holds the sizes, limits and
   class names.
 
 - If `cmake --build` fails, include the build directory explicitly:
@@ -388,9 +329,8 @@ ZoneGuard or use it in a business.
 
 ```
 ZoneGuard-AI/
-├── CMakeLists.txt          # Qt6/Qt5 + OpenCV + ONNX Runtime build
+├── CMakeLists.txt          # OpenCV + ONNX Runtime build
 ├── src/
-│   ├── main.cpp
 │   ├── core/
 │   │   ├── detector.*      # finds people (YOLOX)
 │   │   ├── pose_estimator.* # finds their joints (RTMPose)
@@ -400,24 +340,20 @@ ZoneGuard-AI/
 │   │   ├── duplicates.*    # one measurement per person
 │   │   ├── session.*       # opens a model on the CPU or graphics card
 │   │   ├── fall_rules.*    # recognises falls and lying from the joints
-│   │   ├── drawing.*       # draws people on the picture of the Qt app
-│   │   ├── fall_filter.*  # confirms a fall over several predictions
+│   │   ├── fall_filter.*   # confirms a fall over several predictions
 │   │   ├── zone.*          # monitoring zones (ROI) + containment checks
 │   │   ├── notification.*  # debounced alert dispatch (pluggable sinks)
 │   │   ├── pipeline.*      # threaded processing pipeline
 │   │   └── types.h         # shared detection types
-│   ├── engine/             # the app without a window, used by desktop/
-│   ├── vision/
-│   │   ├── frame_source.*  # threaded camera/file/RTSP capture
-│   │   └── source_address.* # hides passwords in camera addresses
-│   └── ui/
-│       ├── alert_notifier.* # alarm sound + desktop notification
-│       ├── theme.*         # colours of the dark and light themes
-│       ├── control_style.* # flat check, combo and spin boxes
-│       ├── settings_store.* # saved zones and settings (JSON)
-│       ├── video_widget.*  # QPainter frame + overlay rendering
-│       └── main_window.*   # controls + status bar
-├── desktop/                # the new app (Electron), see desktop/README.md
+│   ├── engine/             # the program without a window
+│   │   ├── engine.*        # commands in, messages and pictures out
+│   │   ├── event_loop.*    # runs its tasks one after the other
+│   │   ├── message_writer.* # sends messages without holding up the detection
+│   │   └── settings_store.* # saved zones and settings (JSON)
+│   └── vision/
+│       ├── frame_source.*  # threaded camera/file/RTSP capture
+│       └── source_address.* # hides passwords in camera addresses
+├── desktop/                # the window (Electron), see desktop/README.md
 ├── docs/engine-protocol.md # how the interface and the engine talk
 ├── models/onnx/            # descriptions (manifests) of the models
 ├── tools/get_models.py     # downloads the models

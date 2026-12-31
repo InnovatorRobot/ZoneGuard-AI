@@ -97,7 +97,7 @@ function run(): void {
 
   // --- Cameras: each has its own detection program, so a crash of one does not stop the others ---
 
-  /** The first camera uses the settings file of the Qt app. */
+  /** The first camera uses the usual settings file of the detection program. */
   const settingsPathOf = (id: number) =>
     id === 1 ? undefined : join(app.getPath('userData'), 'cameras', `${id}.json`);
 

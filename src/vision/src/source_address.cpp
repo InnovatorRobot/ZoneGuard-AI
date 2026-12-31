@@ -1,7 +1,10 @@
 #include "vision/source_address.h"
 
-#include <QCryptographicHash>
-#include <QRegularExpression>
+#include <algorithm>
+#include <cctype>
+#include <regex>
+
+#include "vision/sha256.h"
 
 namespace ZoneGuardAI
 {
@@ -9,82 +12,94 @@ namespace Vision
 {
 namespace
 {
-QString const kHiddenLogin{QStringLiteral("***@")};
-QString const kHiddenParameters{QStringLiteral("...")};
+std::string const kHiddenLogin{"***@"};
+std::string const kHiddenParameters{"..."};
 
-/** Index just after "scheme://", or -1 when the source is not an address. */
-int addressStart(QString const& source)
+/** Index just after "scheme://", or `npos` when the source is not an address. */
+std::size_t addressStart(std::string const& source)
 {
-    int const separator{static_cast<int>(source.indexOf(QStringLiteral("://")))};
-    if (separator <= 0 || source.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive))
+    std::size_t const separator{source.find("://")};
+    if (separator == 0 || separator == std::string::npos || isFileAddress(source))
     {
-        return -1;
+        return std::string::npos;
     }
     return separator + 3;
 }
 }  // namespace
 
-QString hideSecrets(QString const& source)
+bool isFileAddress(std::string const& source)
 {
-    int const start{addressStart(source)};
-    if (start < 0)
+    std::string const scheme{"file://"};
+    return source.size() >= scheme.size() &&
+           std::equal(scheme.begin(), scheme.end(), source.begin(), [](char lhs, char rhs) {
+               return lhs == std::tolower(static_cast<unsigned char>(rhs));
+           });
+}
+
+std::string hideSecrets(std::string const& source)
+{
+    std::size_t const start{addressStart(source)};
+    if (start == std::string::npos)
     {
         return source;
     }
 
-    QString const scheme{source.left(start)};
-    QString rest{source.mid(start)};
-    QString login{};
+    std::string const scheme{source.substr(0, start)};
+    std::string rest{source.substr(start)};
+    std::string login{};
     // Passwords may contain '@' or '/', so search for the last '@'.
-    int const at{static_cast<int>(rest.lastIndexOf(QLatin1Char('@')))};
-    if (at >= 0)
+    std::size_t const at{rest.rfind('@')};
+    if (at != std::string::npos)
     {
         login = kHiddenLogin;
-        rest  = rest.mid(at + 1);
+        rest  = rest.substr(at + 1);
     }
-    int const parameters{
-        static_cast<int>(rest.indexOf(QRegularExpression(QStringLiteral("[?=;#]"))))};
-    if (parameters >= 0)
+    std::size_t const parameters{rest.find_first_of("?=;#")};
+    if (parameters != std::string::npos)
     {
-        rest = rest.left(parameters + 1) + kHiddenParameters;
+        rest = rest.substr(0, parameters + 1) + kHiddenParameters;
     }
     return scheme + login + rest;
 }
 
-bool hasHiddenSecrets(QString const& source)
+bool hasHiddenSecrets(std::string const& source)
 {
-    int const start{addressStart(source)};
-    return start >= 0 && (source.mid(start).startsWith(kHiddenLogin) ||
-                          source.endsWith(kHiddenParameters));
+    std::size_t const start{addressStart(source)};
+    if (start == std::string::npos)
+    {
+        return false;
+    }
+    bool const hasHiddenEnd{source.size() >= kHiddenParameters.size() &&
+                            source.compare(source.size() - kHiddenParameters.size(),
+                                           std::string::npos,
+                                           kHiddenParameters) == 0};
+    return hasHiddenEnd || source.compare(start, kHiddenLogin.size(), kHiddenLogin) == 0;
 }
 
-QString sourceKey(QString const& source)
+std::string sourceKey(std::string const& source)
 {
-    int const start{addressStart(source)};
-    if (start < 0)
+    std::size_t const start{addressStart(source)};
+    if (start == std::string::npos)
     {
         return source;
     }
 
-    QString address{source};
-    int const at{static_cast<int>(address.lastIndexOf(QLatin1Char('@')))};
-    if (at >= start)
+    std::string address{source};
+    std::size_t const at{address.rfind('@')};
+    if (at != std::string::npos && at >= start)
     {
-        address.remove(start, at + 1 - start);
+        address.erase(start, at + 1 - start);
     }
-    static QRegularExpression const kSecretValue{
-        QStringLiteral("((?:pas|pwd|token|secret|key|auth)[^=&/]*=)[^&/]*"),
-        QRegularExpression::CaseInsensitiveOption};
-    address.replace(kSecretValue, QStringLiteral("\\1"));
+    static std::regex const kSecretValue{"((?:pas|pwd|token|secret|key|auth)[^=&/]*=)[^&/]*",
+                                         std::regex::ECMAScript | std::regex::icase};
+    address = std::regex_replace(address, kSecretValue, "$1");
 
     if (hideSecrets(address) == address)
     {
         return address;
     }
     // Other parameters tell channels apart, but could still be private.
-    return QStringLiteral("sha256:") +
-           QString::fromLatin1(
-               QCryptographicHash::hash(address.toUtf8(), QCryptographicHash::Sha256).toHex());
+    return "sha256:" + sha256(address);
 }
 
 }  // namespace Vision

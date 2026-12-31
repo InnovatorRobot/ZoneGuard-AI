@@ -1,30 +1,31 @@
-#include "ui/settings_store.h"
+#include "engine/settings_store.h"
 
-#include <QFile>
-#include <QTemporaryDir>
+#include <sys/stat.h>
+
 #include <gtest/gtest.h>
+
+#include "temporary_folder.h"
 
 namespace
 {
 using ZoneGuardAI::Core::Zone;
 using ZoneGuardAI::Core::ZoneType;
-using ZoneGuardAI::UI::AppSettings;
-using ZoneGuardAI::UI::SettingsStore;
+using ZoneGuardAI::Engine::AppSettings;
+using ZoneGuardAI::Engine::SettingsStore;
 
 class SettingsStoreTest : public ::testing::Test
 {
  protected:
-    void write(QByteArray const& content) const
-    {
-        QFile file{path_};
-        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
-        file.write(content);
-    }
-
-    QTemporaryDir directory_{};
-    QString path_{directory_.filePath("config/settings.json")};
-    QString problem_{};
+    TemporaryFolder folder_{};
+    std::string path_{folder_ / "config/settings.json"};
+    std::string problem_{};
 };
+
+std::string replaced(std::string text, std::string const& from, std::string const& to)
+{
+    std::size_t const at{text.find(from)};
+    return at == std::string::npos ? text : text.replace(at, from.size(), to);
+}
 
 AppSettings example()
 {
@@ -86,41 +87,65 @@ TEST_F(SettingsStoreTest, AMissingFileGivesTheDefaultsWithoutAProblem)
 TEST_F(SettingsStoreTest, DamagedFilesGiveTheDefaultsAndAreKept)
 {
     ASSERT_EQ(SettingsStore{path_}.save(example()), "");
-    QFile file{path_};
-    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
-    QByteArray const good{file.readAll()};
-    file.close();
-
-    QByteArray badType{good};
-    badType.replace("\"noEntry\"", "\"other\"");
-    QByteArray badTime{good};
-    badTime.replace("1320", "1440");
-    QByteArray badPoint{good};
-    badPoint.replace("0.25", "9.25");
-    QByteArray newer{good};
-    newer.replace("\"version\": 1", "\"version\": 2");
-    for (QByteArray const& content :
-         {QByteArray{}, QByteArray{"[]"}, good.left(good.size() / 2), badType, badTime, badPoint, newer})
+    std::string const good{readFile(path_)};
+    for (std::string const& content : {std::string{},
+                                       std::string{"[]"},
+                                       good.substr(0, good.size() / 2),
+                                       replaced(good, "\"noEntry\"", "\"other\""),
+                                       replaced(good, "1320", "1440"),
+                                       replaced(good, "0.25", "9.25"),
+                                       replaced(good, "0.25", "\"x\""),
+                                       replaced(good, "\"version\": 1", "\"version\": 2")})
     {
         ASSERT_NE(content, good);
-        write(content);
+        writeFile(path_, content);
         SettingsStore store{path_};
         AppSettings const loaded{store.load(problem_)};
-        EXPECT_TRUE(problem_.contains("full frame")) << content.toStdString();
+        EXPECT_NE(problem_.find("full frame"), std::string::npos) << content;
         EXPECT_TRUE(loaded.zones.empty());
         EXPECT_EQ(loaded.cooldownSeconds, 5);
 
-        QFile kept{path_ + ".damaged"};
-        ASSERT_TRUE(kept.open(QIODevice::ReadOnly));
-        EXPECT_EQ(kept.readAll(), content);
+        EXPECT_EQ(readFile(path_ + ".damaged"), content);
         EXPECT_EQ(store.save(loaded), "");
     }
 }
 
 TEST_F(SettingsStoreTest, AFailedSaveIsReported)
 {
-    QFile blocker{directory_.filePath("config")};  // a file where the folder should be
-    ASSERT_TRUE(blocker.open(QIODevice::WriteOnly));
+    writeFile(folder_ / "config", "");  // a file where the folder should be
     EXPECT_NE(SettingsStore{path_}.save(AppSettings{}), "");
+}
+
+// As written by version 0.1.0 before it had its own code for settings.
+TEST_F(SettingsStoreTest, OldFilesAreStillRead)
+{
+    std::string const path{folder_ / "old.json"};
+    writeFile(path, R"({
+    "alerts": {"cooldownSeconds": 9, "desktop": false, "sound": true},
+    "darkTheme": true,
+    "fall": {"confirmMs": 200, "lyingAlertMs": 10000},
+    "lastSource": "/videos/b\u00e4r.mp4",
+    "lastSourceKey": "/videos/b\u00e4r.mp4",
+    "version": 1,
+    "zones": {"/videos/bär.mp4": [{"enabled": true, "id": 3, "name": "Tür", "type": "rest",
+        "points": [[0.10000000149011612, 0], [1, 0], [0.5, 1]]}]}
+})");
+    AppSettings const loaded{SettingsStore{path}.load(problem_)};
+    EXPECT_EQ(problem_, "");
+    EXPECT_EQ(loaded.cooldownSeconds, 9);
+    EXPECT_FALSE(loaded.desktopEnabled);
+    ASSERT_EQ(loaded.zones.count(loaded.lastSourceKey), 1U);
+    Zone const& zone{loaded.zones.at(loaded.lastSourceKey).at(0)};
+    EXPECT_EQ(zone.name, "Tür");
+    EXPECT_EQ(zone.polygon.front(), (cv::Point2f{0.1F, 0.0F}));
+    EXPECT_EQ(zone.maxStaySeconds, 600);
+}
+
+TEST_F(SettingsStoreTest, OnlyTheUserCanReadThem)
+{
+    ASSERT_EQ(SettingsStore{path_}.save(example()), "");
+    struct stat info{};
+    ASSERT_EQ(::stat(path_.c_str(), &info), 0);
+    EXPECT_EQ(info.st_mode & 0777U, 0600U);
 }
 }  // namespace
