@@ -118,11 +118,12 @@ export function toCsv(alerts: Alert[]): string {
   const rows = alerts.map((alert) => [
     time(alert.time),
     alert.title,
+    alert.cameraName ?? '',
     alert.detail,
     alert.source ?? '',
     alert.falseAlarm ? 'False alarm' : { open: 'Not acknowledged', acknowledged: 'Acknowledged', info: '' }[alert.status],
   ]);
-  const table = [['Time', 'Alert', 'Details', 'Camera or video', 'Status'], ...rows];
+  const table = [['Time', 'Alert', 'Camera', 'Details', 'Source', 'Status'], ...rows];
   // The mark at the start tells spreadsheets that this is UTF-8.
   return `\uFEFF${table.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
 }
