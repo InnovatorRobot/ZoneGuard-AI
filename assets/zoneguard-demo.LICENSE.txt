@@ -1,4 +1,4 @@
-The people and rooms in demo-app.mp4 and demo-app.gif come from GMDCSA-24,
+The people and rooms in zoneguard-demo.mp4 and zoneguard-demo.gif come from GMDCSA-24,
 https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos
 Changes: clips joined and cropped, faces blurred, empty rooms computed from the clips.
 The licence of that dataset:
