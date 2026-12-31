@@ -75,5 +75,6 @@ internet; none of its code is included.
 | File | Source |
 |---|---|
 | `assets/alarm.wav` | Made by `tools/make_alarm.py` |
-| `assets/demo-app.*`, `desktop/test/app/room.jpg` | Drawn for this project, no real people |
+| `assets/demo-app.*` | The app, recorded with videos from [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos) by Ekram Alam (MIT, [text](assets/demo-app.LICENSE.txt)). Real people who act; their faces are blurred |
+| `desktop/test/app/room.jpg` | Drawn for this project, no real people |
 | `desktop/resources/*` | Made by `desktop/tools/make-icons.mjs` |

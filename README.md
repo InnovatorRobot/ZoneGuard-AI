@@ -1,18 +1,20 @@
 # ZoneGuard
 
-ZoneGuard watches a camera or a video, notices when somebody falls and raises an
-alarm. You draw zones to choose which parts of the picture matter. Everything runs
-on your own computer.
+ZoneGuard watches your cameras and raises an alarm when somebody falls, enters a place
+they should not, stays too long, or has not been seen for hours. You draw zones to choose
+what matters where. Everything runs on your own computer, and it is free and open source.
 
 **ZoneGuard can miss falls. Don't rely on it as the only safeguard.**
 
-![A person falls in the living room, the bar turns red and the alert is acknowledged](assets/demo-app.gif)
+![Somebody falls in the bedroom and the bar turns red; then somebody enters a no-entry zone at a door](assets/demo-app.gif)
 
 [Watch the full demo](assets/demo-app.mp4) (1 minute, with sound).
 
-The app and its alerts are real in this demo. The room is an animation, and small
-stand-in models find the person instead of the real ones, so it says nothing about
-accuracy. The alarm sound was added to the recording afterwards.
+The demo shows the real app with its real detection models on real video. The fall is
+acted. The recordings are from [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos)
+by Ekram Alam ([licence](assets/demo-app.LICENSE.txt)); the clips were joined and cropped, and the
+faces blurred. The alarm sound was added afterwards. One demo says little about accuracy:
+[docs/falls.md](docs/falls.md) has the results of 160 videos.
 
 ## What it does
 
@@ -202,9 +204,12 @@ any kind, and nobody is called when somebody falls. Keep another way to get help
 as an alarm button.
 
 - It can miss falls. Likely reasons are slow falls, sliding off a chair, hidden or half
-  visible people, poor light and unusual camera angles.
+  visible people, a head outside the picture, poor light and unusual camera angles.
+- It can take things for people, for example clothes on a hook.
 - It can raise false alarms, for example when somebody exercises or plays on the floor.
-- How many falls it finds has **not been measured** yet
+- In 160 test videos it found 61 of 66 acted falls to the floor, with 3 false fall alarms in 81
+  everyday videos. Its limits were chosen with the same videos, so expect less, see
+  [docs/falls.md](docs/falls.md). **Real falls and false alarms per day have not been measured**
   ([#12](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/12)).
 - It only works while the computer, the camera, the network and the app are running.
 - Alerts only reach the computer it runs on, unless you set up
