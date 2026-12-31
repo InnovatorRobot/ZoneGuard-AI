@@ -18,8 +18,8 @@ It is not legal advice.
 1. **Pose model: RTMPose.** Code and model come from MMPose under Apache-2.0. This model
    learned from seven public datasets whose terms could not all be confirmed. One of them,
    Halpe, states no licence, and such datasets are often meant for research only. Whether
-   that also limits a trained model is not settled. A model trained on data with clear
-   terms would avoid the question.
+   that also limits a trained model is not settled. [docs/models.md](docs/models.md#other-pose-models-that-were-tried)
+   compares other models; RTMO, trained on COCO only, finds falls as well but is slower.
 2. **Earlier person detector: Ultralytics YOLO11.** AGPL-3.0, or a paid licence. The app no
    longer uses it. Its weights and the scripts that trained it were in this repository until
    December 2026 and are still in its history.
