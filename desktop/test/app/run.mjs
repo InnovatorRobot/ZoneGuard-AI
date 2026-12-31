@@ -424,7 +424,7 @@ try {
     await eventually(() => existsSync(table), 'the table was written');
     const rows = readFileSync(table, 'utf8').trim().split('\r\n');
     assert(rows.length > 3);
-    assert(rows.some((row) => /"Fall detected","Window, Person \d+","living-room.avi"/.test(row)), rows.join('\n'));
+    assert(rows.some((row) => /"Fall detected","","Window, Person \d+","living-room.avi"/.test(row)), rows.join('\n'));
     await button('Delete all').click(); // answered with Cancel
     await page.waitForTimeout(300);
     assert(pictures().length > 0);
@@ -587,6 +587,26 @@ try {
     await button('Start all').click();
     await mode('monitoring');
     await eventually(async () => (await page.locator('.camera canvas').count()) === 2, 'both pictures again');
+
+    // The mini window follows the camera with the alert.
+    await tile('Living room').click();
+    await button('Mini window').click();
+    let mini;
+    await eventually(() => (mini = app.windows().find((window) => window !== page)), 'mini window');
+    watch(mini);
+    await mini.locator('.camera-tag').getByText('Living room').waitFor();
+    await page.evaluate(async () => {
+      const [zone] = (await window.zoneguard.getState()).cameras[1].zones;
+      const points = [[0, 0], [1, 0], [1, 1], [0, 1]];
+      window.zoneguard.send('setZones', 2, [{ ...zone, type: 'noEntry', points }]);
+    });
+    await mode('alarm', mini);
+    await mini.locator('.camera-tag').getByText('Hallway').waitFor();
+    await text('Hallway: Corner', mini);
+    await shot('mini-cameras', mini);
+    await button('Acknowledge', mini).click();
+    await button('Back to full window', mini).click();
+    await eventually(() => app.windows().length === 1, 'the mini window is gone');
 
     await button('Settings').click();
     await app.evaluate(({ dialog }) => {

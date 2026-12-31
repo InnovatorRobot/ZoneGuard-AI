@@ -86,10 +86,13 @@ test('the exported table', () => {
   const time = new Date(2026, 0, 2, 3, 4, 5).getTime();
   const csv = toCsv([
     alert(1, { time, detail: '=1+1, "x"', source: 'Camera 0', falseAlarm: true }),
+    alert(2, { time, detail: 'Hallway, Person 1', source: 'hall.avi', cameraName: 'Hallway' }),
   ]);
-  expect(csv.split('\r\n')[1]).toBe(
-    `"2026-01-02 03:04:05","Fall detected","'=1+1, ""x""","Camera 0","False alarm"`,
+  const lines = csv.split('\r\n');
+  expect(lines[1]).toBe(
+    `"2026-01-02 03:04:05","Fall detected","","'=1+1, ""x""","Camera 0","False alarm"`,
   );
+  expect(lines[2]).toContain(`"Fall detected","Hallway","Hallway, Person 1","hall.avi"`);
 });
 
 test('pictures are off until somebody chooses them', () => {
