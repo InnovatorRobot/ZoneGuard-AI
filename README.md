@@ -35,21 +35,28 @@ faces blurred. The alarm sound was added afterwards. One demo says little about 
 
 ## Install (Ubuntu 24.04)
 
-There is no release to download yet. [Build the package](desktop/README.md#build-the-package),
-then install it:
+**This is a test version.** It has only been tested with videos, not yet with real cameras.
 
-```bash
-sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
-```
+1. Download `zoneguard_0.1.0_ubuntu24.04_amd64.deb` from
+   [Releases](https://github.com/InnovatorRobot/ZoneGuard-AI/releases) and install it, in the
+   folder where it was saved:
 
-Open **ZoneGuard** from the list of apps.
+   ```bash
+   sudo apt install ./zoneguard_0.1.0_ubuntu24.04_amd64.deb
+   ```
 
-The models are not included. From this repository, download the two that find people and
-their joints (42 MB):
+2. Download the two models that find people and their joints (42 MB). They are not in the
+   package:
 
-```bash
-python3 tools/get_models.py
-```
+   ```bash
+   git clone --depth 1 https://github.com/InnovatorRobot/ZoneGuard-AI.git
+   python3 ZoneGuard-AI/tools/get_models.py
+   ```
+
+3. Open **ZoneGuard** from the list of apps.
+
+To remove it: `sudo apt purge zoneguard`. You can also
+[build the package yourself](desktop/README.md#build-the-package).
 
 More in [docs/models.md](docs/models.md).
 
