@@ -33,31 +33,19 @@ target_compile_definitions(core_tests PRIVATE
 )
 target_link_libraries(core_tests PRIVATE zoneguard_core GTest::gtest_main)
 
-find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Test)
-add_executable(ui_tests
-    main_window_test.cpp
+add_executable(engine_tests
+    engine_test.cpp
+    event_loop_test.cpp
     frame_source_test.cpp
     settings_store_test.cpp
     source_address_test.cpp
-    theme_test.cpp
-    video_widget_test.cpp
 )
-target_compile_definitions(ui_tests PRIVATE
-    ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
-)
-target_link_libraries(ui_tests PRIVATE zoneguard_ui Qt${QT_VERSION_MAJOR}::Test GTest::gtest)
-
-add_executable(engine_tests engine_test.cpp)
 target_compile_definitions(engine_tests PRIVATE
     ZONEGUARD_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )
-target_link_libraries(engine_tests PRIVATE
-    zoneguard_engine_lib Qt${QT_VERSION_MAJOR}::Test GTest::gtest)
+target_link_libraries(engine_tests PRIVATE zoneguard_engine_lib GTest::gtest_main)
 
-set_target_properties(core_tests ui_tests engine_tests PROPERTIES BUILD_RPATH "${ORT_ROOT}/lib")
+set_target_properties(core_tests engine_tests PROPERTIES BUILD_RPATH "${ORT_ROOT}/lib")
 
 gtest_discover_tests(core_tests)
-# Registered as one test: discovery would start Qt without a display.
-add_test(NAME ui_tests COMMAND ui_tests)
-add_test(NAME engine_tests COMMAND engine_tests)
-set_tests_properties(ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+gtest_discover_tests(engine_tests)

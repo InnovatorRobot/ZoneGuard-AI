@@ -6,11 +6,12 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <thread>
 
-#include <QByteArray>
-#include <QJsonObject>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
+
+#include "engine/json.h"
 
 namespace ZoneGuardAI
 {
@@ -31,7 +32,7 @@ class MessageWriter
 {
  public:
     /** Returns false once nobody reads any more. */
-    using Sink = std::function<bool(QByteArray const&)>;
+    using Sink = std::function<bool(std::string const&)>;
 
     explicit MessageWriter(Sink sink);
 
@@ -41,10 +42,10 @@ class MessageWriter
     MessageWriter(MessageWriter const&)            = delete;
     MessageWriter& operator=(MessageWriter const&) = delete;
 
-    void send(QJsonObject const& message);
+    void send(Json const& message);
 
     /** `frame` must not be changed afterwards; large ones are made smaller. */
-    void sendFrame(cv::Mat const& frame, QJsonObject const& details);
+    void sendFrame(cv::Mat const& frame, Json const& details);
 
     /** Forget a picture that was not sent yet. */
     void dropFrame();
@@ -55,16 +56,16 @@ class MessageWriter
     struct Frame
     {
         cv::Mat image{};
-        QJsonObject details{};
+        Json details{};
     };
 
     void run();
-    static QByteArray encode(Frame const& frame);
+    static std::string encode(Frame const& frame);
 
     Sink sink_;
     std::mutex mutex_;
     std::condition_variable cv_;
-    std::deque<QByteArray> messages_{};
+    std::deque<std::string> messages_{};
     std::optional<Frame> frame_{};
     bool stopping_{false};
     std::thread thread_;

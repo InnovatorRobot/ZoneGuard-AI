@@ -54,17 +54,17 @@ It is not legal advice.
 | Library | Used for | Licence | In the installer |
 |---|---|---|---|
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) 1.17.1 | Runs the models | MIT | Yes, with its notices |
-| [Electron](https://github.com/electron/electron) | New app | MIT; Chromium and FFmpeg inside it have their own | Yes, with their notices |
-| [React](https://github.com/facebook/react) | New app | MIT | Yes |
+| [Electron](https://github.com/electron/electron) | The window | MIT; Chromium and FFmpeg inside it have their own | Yes, with their notices |
+| [React](https://github.com/facebook/react) | The window | MIT | Yes |
 | [Lucide](https://github.com/lucide-icons/lucide) | Icons | ISC, some MIT | Yes |
 | [Figtree](https://github.com/erikdkennedy/figtree) | Font | OFL-1.1 | Yes |
 | [OpenCV](https://github.com/opencv/opencv) 4 | Pictures and video | Apache-2.0 | No, comes from Ubuntu |
 | [FFmpeg](https://ffmpeg.org), through OpenCV | Reads video | LGPL or GPL, depending on how it was built | No, comes from Ubuntu |
-| [Qt](https://www.qt.io) 5 or 6 | Engine and Qt app | LGPL-3.0 or paid, loaded as a separate library | No, comes from Ubuntu |
+| [JSON for Modern C++](https://github.com/nlohmann/json) 3.11.3 | Detection program | MIT | Yes, with its licence |
 | [GoogleTest](https://github.com/google/googletest) | Tests only | BSD-3-Clause | No |
 
-Putting Qt, OpenCV or FFmpeg into a package yourself brings duties of its own, such as
-adding their licence texts. The tools that only build or test the new app are listed in
+Putting OpenCV or FFmpeg into a package yourself brings duties of its own, such as
+adding their licence texts. The tools that only build or test the window are listed in
 `desktop/package-lock.json`.
 
 Alerts on a phone use an [ntfy](https://github.com/binwiederhier/ntfy) server over the

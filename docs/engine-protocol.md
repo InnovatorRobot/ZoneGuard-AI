@@ -9,7 +9,7 @@ it and talks to it over standard input and output, so no network port is open.
 - Addresses in its messages never contain a camera password (`rtsp://***@cam/1`).
 
 Environment: `ZONEGUARD_MODELS_DIR` (folder with the ONNX models) and
-`ZONEGUARD_SETTINGS` (settings file; by default the one the Qt app uses).
+`ZONEGUARD_SETTINGS` (settings file; by default `ZoneGuard-AI/settings.json` in `$XDG_CONFIG_HOME` or `~/.config`).
 
 One engine watches one camera. For several cameras the app starts several engines, each
 with its own settings file.

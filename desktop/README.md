@@ -26,7 +26,7 @@ On Ubuntu 24.04, follow the steps below up to `npx install-electron`, then:
 npm run dist
 ```
 
-The package appears in `dist/`. It uses the Qt and OpenCV packages of Ubuntu, so
+The package appears in `dist/`. It uses the OpenCV packages of Ubuntu, so
 it does not fit other versions. When CI is switched on
 (it is off at the moment), it also builds one for every push, installs it on a clean
 computer and tests it, and a tag such as `v0.1.0`, equal to the version in

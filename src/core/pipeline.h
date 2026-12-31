@@ -29,7 +29,7 @@ namespace ZoneGuardAI
 {
 namespace Core
 {
-/** A tracked person in one frame, for apps that draw the results themselves. */
+/** A tracked person in one frame, for the app that draws the results. */
 struct Person
 {
     std::int32_t trackId{-1};
@@ -43,18 +43,14 @@ struct Person
  * Runs on its own thread, consuming frames from a single-slot "latest wins"
  * buffer so that when inference is slower than capture, intermediate frames are
  * dropped instead of piling up. For each processed frame it runs the person
- * detector + pose estimator + tracker, draws the results, and publishes outputs
- * via callbacks.
+ * detector + pose estimator + tracker, and publishes the results via callbacks.
  */
 class Pipeline
 {
  public:
-    using FrameCallback =
-        std::function<void(cv::Mat const&, std::vector<std::int32_t> const& alarmZoneIds)>;
     using ResultCallback = std::function<void(cv::Mat const&,
                                               std::vector<Person> const& people,
                                               std::vector<std::int32_t> const& alarmZoneIds)>;
-    using StatsCallback = std::function<void(std::int32_t, double)>;
     using AlertCallback = std::function<void(Alert const&)>;
     using FrameRateCallback = std::function<void(double)>;
     using HealthCallback = std::function<void(std::string const&)>;
@@ -114,18 +110,11 @@ class Pipeline
     void setDropOldFrames(bool drop);
 
     /**
-     * Invoked (on the worker thread) with every processed frame and the zones in
-     * which somebody has fallen. Zones are not drawn on the frame.
-     */
-    void setFrameCallback(FrameCallback callback);
-
-    /**
-     * Invoked (on the worker thread) with every processed frame without any
-     * drawing on it, and the people found. Without a frame callback nothing is
-     * drawn at all. The frame may be kept: it is not written to afterwards.
+     * Invoked (on the worker thread) with every processed frame, the people found and
+     * the zones to show as in alarm. The frame may be kept: it is not written to
+     * afterwards.
      */
     void setResultCallback(ResultCallback callback);
-    void setStatsCallback(StatsCallback callback);
 
     /**
      * Invoked (on the worker thread) when a model starts failing repeatedly,
@@ -169,13 +158,10 @@ class Pipeline
     double elapsedSince(std::int64_t timestampMs);
     void updateFrameRate(std::int64_t timestampMs);
     void reportFrameRate(double fps);
-    cv::Mat process(cv::Mat const& bgr,
-                    double elapsedMs,
-                    bool draw,
-                    std::int32_t& numDetections,
-                    double& inferenceMs,
-                    std::vector<Person>& people,
-                    std::vector<std::int32_t>& alarmZoneIds);
+    void process(cv::Mat const& bgr,
+                 double elapsedMs,
+                 std::vector<Person>& people,
+                 std::vector<std::int32_t>& alarmZoneIds);
     void updateHealth(std::string const& failedStage,
                       std::vector<std::string> const& succeededStages);
 
@@ -229,9 +215,7 @@ class Pipeline
     bool reset_requested_{false};
     std::int64_t outage_ms_{-1};  // with a reset: -1 for another source
 
-    FrameCallback frame_callback_;
     ResultCallback result_callback_;
-    StatsCallback stats_callback_;
     AlertCallback alert_callback_;
     HealthCallback health_callback_;
     FrameRateCallback low_frame_rate_callback_;

@@ -4,8 +4,8 @@
 #include <utility>
 #include <vector>
 
-#include <QJsonDocument>
-#include <QtEndian>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 namespace ZoneGuardAI
 {
@@ -15,21 +15,20 @@ namespace
 {
 constexpr int kJpegQuality{82};
 
-QByteArray lengthOf(QByteArray const& data)
+/** 32 bit, little endian. */
+std::string lengthOf(std::string const& data)
 {
-    QByteArray length(4, '\0');
-    qToLittleEndian(static_cast<quint32>(data.size()), length.data());
+    std::string length{};
+    for (unsigned shift{0}; shift < 32; shift += 8)
+    {
+        length.push_back(static_cast<char>((data.size() >> shift) & 0xFFU));
+    }
     return length;
 }
 
-QByteArray toBytes(QJsonObject const& object)
+std::string message(char kind, std::string const& content)
 {
-    return QJsonDocument{object}.toJson(QJsonDocument::Compact);
-}
-
-QByteArray message(char kind, QByteArray const& content)
-{
-    return QByteArray(1, kind) + lengthOf(content) + content;
+    return std::string(1, kind) + lengthOf(content) + content;
 }
 }  // namespace
 
@@ -47,16 +46,16 @@ MessageWriter::~MessageWriter()
     thread_.join();
 }
 
-void MessageWriter::send(QJsonObject const& object)
+void MessageWriter::send(Json const& object)
 {
     {
         std::lock_guard<std::mutex> const lock{mutex_};
-        messages_.push_back(message('J', toBytes(object)));
+        messages_.push_back(message('J', toText(object)));
     }
     cv_.notify_one();
 }
 
-void MessageWriter::sendFrame(cv::Mat const& frame, QJsonObject const& details)
+void MessageWriter::sendFrame(cv::Mat const& frame, Json const& details)
 {
     {
         std::lock_guard<std::mutex> const lock{mutex_};
@@ -71,7 +70,7 @@ void MessageWriter::dropFrame()
     frame_.reset();
 }
 
-QByteArray MessageWriter::encode(Frame const& frame)
+std::string MessageWriter::encode(Frame const& frame)
 {
     cv::Mat image{frame.image};
     if (image.cols > kMaxFrameWidth)
@@ -87,9 +86,9 @@ QByteArray MessageWriter::encode(Frame const& frame)
         return {};
     }
 
-    QByteArray const details{toBytes(frame.details)};
-    QByteArray content{lengthOf(details) + details};
-    content.append(reinterpret_cast<char const*>(jpeg.data()), static_cast<int>(jpeg.size()));
+    std::string const details{toText(frame.details)};
+    std::string content{lengthOf(details) + details};
+    content.append(reinterpret_cast<char const*>(jpeg.data()), jpeg.size());
     return message('F', content);
 }
 
@@ -97,7 +96,7 @@ void MessageWriter::run()
 {
     while (true)
     {
-        QByteArray data{};
+        std::string data{};
         std::optional<Frame> frame{};
         {
             std::unique_lock<std::mutex> lock{mutex_};
@@ -120,7 +119,7 @@ void MessageWriter::run()
         {
             data = encode(*frame);
         }
-        if (!data.isEmpty() && !sink_(data))
+        if (!data.empty() && !sink_(data))
         {
             return;
         }

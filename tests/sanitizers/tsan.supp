@@ -2,3 +2,6 @@
 race:libonnxruntime
 # The threads of OpenCV. None of our own code runs on them.
 race:libtbb
+# OpenCV loads GDAL for pictures. While it starts, on one thread, it takes two of its own
+# locks in both orders.
+deadlock:libgdal

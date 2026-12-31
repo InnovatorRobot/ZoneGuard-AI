@@ -25,6 +25,6 @@ export default defineConfig({
   renderer: {
     plugins: [react(), contentSecurityPolicy],
     build: { assetsInlineLimit: 0 },
-    server: { fs: { allow: ['..'] } }, // the alarm sound is shared with the Qt app
+    server: { fs: { allow: ['..'] } }, // the alarm sound is in the folder above
   },
 });

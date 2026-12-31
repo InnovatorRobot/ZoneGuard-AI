@@ -43,7 +43,7 @@ struct Alert
  * Dispatches alerts to one or more sinks, with per-source debouncing so a
  * sustained fall does not flood notifications every frame.
  *
- * The client is Qt-free and thread-safe: the pipeline calls `notify` from its
+ * The client is thread-safe: the pipeline calls `notify` from its
  * worker thread, and sinks (a console logger by default, plus any UI/webhook
  * handlers) receive de-duplicated events. Alerts of the same type for the same
  * track and zone within the cooldown window are suppressed.
