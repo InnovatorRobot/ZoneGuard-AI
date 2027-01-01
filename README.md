@@ -6,20 +6,21 @@ what matters where. Everything runs on your own computer, and it is free and ope
 
 **ZoneGuard can miss falls. Don't rely on it as the only safeguard.**
 
-![Somebody falls in the bedroom and the bar turns red; then somebody enters a no-entry zone at a door](assets/zoneguard-demo.gif)
+![The pose is drawn on a man in a bedroom; he falls and the bar turns red. Then a man enters a no-entry zone at a door](assets/zoneguard-pose.gif)
 
-[Watch the full demo](assets/zoneguard-demo.mp4) (1 minute, with sound).
+[Watch the full demo](assets/zoneguard-pose.mp4) (80 seconds, with sound).
 
 The demo shows the real app with its real detection models on real video. The fall is
 acted. The recordings are from [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Human-Fall-Detection-in-Videos)
-by Ekram Alam ([licence](assets/zoneguard-demo.LICENSE.txt)); the clips were joined and cropped, and the
+by Ekram Alam ([licence](assets/zoneguard-pose.LICENSE.txt)); the clips were joined and the
 faces blurred. The alarm sound was added afterwards. One demo says little about accuracy:
 [docs/falls.md](docs/falls.md) has the results of 160 videos.
 
 ## What it does
 
 - **Falls**: finds people, follows them and confirms a fall over several pictures.
-- **Pose**: draws the pose on every body, so you see what ZoneGuard sees.
+- **Body pose**: drawn on everybody in the picture, so you see what ZoneGuard sees. Green is
+  normal, red is an alert, and paler parts are uncertain. **Settings** can switch it off.
 - **No entry**: an alert when somebody steps into an area, always or only at certain times.
 - **Time limit**: an alert when somebody stays in an area for too long.
 - **Nobody seen**: an alert when nobody was in a room for hours, for example for a
