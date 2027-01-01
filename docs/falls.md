@@ -25,7 +25,8 @@ Measured on [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Huma
 |---|---|---|
 | **First version**, limits chosen with two people, tested on the other two | 29 of 42 falls | 4 of 43 everyday videos |
 | **Improved rules**, limits chosen with three people, tested on the fourth, for each in turn | 59 of 66 falls to the floor | 7 of 81 |
-| **What ZoneGuard uses now**, limits chosen with all four, so it looks better than it is | 61 of 66 falls to the floor | 3 of 81 |
+| **Limits chosen with all four**, so it looks better than it is | 61 of 66 falls to the floor | 3 of 81 |
+| **What ZoneGuard uses now**: the same limits, with the [better detection](models.md#why-yolox-s-and-one-side-at-a-time) | 63 of 66 falls to the floor | 2 of 81 |
 
 - The first row also counts falls onto a bed. ZoneGuard finds 6 of those 13. The body
   hardly drops, so they look like going to bed.
@@ -33,8 +34,7 @@ Measured on [GMDCSA-24](https://github.com/ekramalam/GMDCSA24-A-Dataset-for-Huma
 - **The frame rate matters.** At 5 pictures per second, the same limits found 52 of 66
   falls instead of 59, with 4 false alarms instead of 2 (measured with an earlier test
   program). An earlier version of this page wrongly said that 5 are as good as 10.
-- Two everyday videos also raised "Person on the ground": push-ups, and somebody asleep
-  outside a rest area.
+- One everyday video also raised "Person on the ground".
 
 ## Where it fails
 

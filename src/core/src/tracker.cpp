@@ -142,7 +142,8 @@ void Tracker::observe(std::vector<TrackInput> const& people)
 
     for (std::size_t i{0U}; i < people.size(); ++i)
     {
-        if (known[i] == 0 && !people[i].predicted && people[i].confidence >= kMinStartConfidence)
+        if (known[i] == 0 && !people[i].predicted && !people[i].doubtful &&
+            people[i].confidence >= kMinStartConfidence)
         {
             tracks_.emplace_back(next_id_++, people[i]);
         }

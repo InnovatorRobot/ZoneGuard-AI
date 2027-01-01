@@ -1,6 +1,7 @@
 import { type MouseEvent, useEffect, useRef } from 'react';
 import { nearestLine, zoneProblem } from '../shared/geometry';
-import type { Point, Zone, ZoneType } from '../shared/types';
+import { skeletonOf } from '../shared/pose';
+import type { Person, Point, Zone, ZoneType } from '../shared/types';
 import type { Draft } from './draft';
 import { type Picture, useSize } from './hooks';
 import { Bed, CircleSlash2, Eye, EyeOff, Timer, UserSearch } from './icons';
@@ -45,6 +46,37 @@ function Outline(props: { path: string; color: string; width: number; dash?: str
   );
 }
 
+/** The body as lines between the joints. */
+function Body(props: { person: Person; width: number; height: number; small: boolean }) {
+  const { person, width, height, small } = props;
+  const { bones, joints } = skeletonOf(person, width, height);
+  // Thinner for somebody far away, so that the body stays visible.
+  const size = Math.max(person.w * width, person.h * height);
+  const line = Math.max(small ? 1.2 : 1.8, Math.min(4, size / 90));
+  const place = ([x, y]: [number, number]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+  return (
+    <g className={`pose ${person.alarm ? 'alarm' : ''}`} strokeLinecap="round" fill="none">
+      {[false, true].map((sure) => {
+        const path = bones
+          .filter((bone) => bone.sure === sure)
+          .map(({ from, to }) => `M${place(from)}L${place(to)}`)
+          .join('');
+        return (
+          <g key={String(sure)} className={sure ? '' : 'unsure'}>
+            <path d={path} className="edge" strokeWidth={line + 2.4} />
+            <path d={path} className="bone" strokeWidth={line} />
+            {joints
+              .filter((joint) => joint.sure === sure)
+              .map(({ at: [x, y] }, index) => (
+                <circle key={index} cx={x} cy={y} r={line * 1.25} className="joint" strokeWidth={line * 0.55} />
+              ))}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 export function PictureView(props: {
   picture: Picture;
   zones: Zone[];
@@ -53,6 +85,7 @@ export function PictureView(props: {
   live: boolean;
   faded: boolean;
   small?: boolean;
+  showPose: boolean;
   draft?: Draft | null;
   onDraft?: (points: Point[], done: boolean) => void;
 }) {
@@ -152,6 +185,12 @@ export function PictureView(props: {
               />
             ),
           )}
+          {props.live &&
+            props.showPose &&
+            !draft &&
+            details.people.map((person) => (
+              <Body key={person.id} person={person} width={width} height={height} small={!!small} />
+            ))}
           {draft && draft.points.length > 0 && (
             <Outline
               path={path(draft.points, open)}

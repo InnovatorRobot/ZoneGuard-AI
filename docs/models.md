@@ -2,33 +2,56 @@
 
 | File | Model | Finds | Get it |
 |---|---|---|---|
-| `detector.onnx` | YOLOX-tiny | People | `python3 tools/get_models.py` |
+| `detector.onnx` | YOLOX-s, 512x512 | People | `python3 tools/get_models.py` |
 | `pose.onnx` | RTMPose-s | 13 joints of each person | `python3 tools/get_models.py` |
 
 Rules recognise falls from the joints, see [falls.md](falls.md).
 
 Read [THIRD_PARTY.md](../THIRD_PARTY.md) before you use the models for anything but tests.
 
+The official file of YOLOX-s is made for pictures of 640x640. `tools/get_models.py` changes it
+to 512x512, which takes a third less time.
+
 ## People who lie down
 
 YOLOX learned from everyday photos, where hardly anybody lies down. So ZoneGuard also
-searches a copy of each picture that is turned to the side, left and right in turns
-(`also_turned` in `models/onnx/detector.manifest.json`; 0 switches it off).
+searches pictures that are turned to the side (`also_turned` in
+`models/onnx/detector.manifest.json`; 0 switches it off). To save time each picture is
+searched from **one side only**: the one that showed somebody last, and every fourth time
+another. While nobody is found, all sides take turns.
 
-Measured on COCO val2017, on people at least a tenth of the picture high. "Turned" means
-the whole photo was turned by 90 degrees, which only imitates somebody lying down.
+RTMPose has the same weakness. When it cannot recognise somebody, ZoneGuard shows it the
+person turned to the left and to the right, and takes the best answer.
 
-| Model and size | Upright found | Turned found | Turned, with all turned copies |
-|---|---|---|---|
-| YOLOX-nano, 416 | 76 % | 20 % | not measured |
-| **YOLOX-tiny, 416** | **81 %** | **28 %** | **about 81 %** |
-| YOLOX-s, 640 | 84 % | 33 % | not measured |
+## Why YOLOX-s, and one side at a time
 
-First two rows: 1,421 people in 700 pictures. The last column and the last row: 730
-people in the first 350 of them. Certainty 0.45, overlap limit 0.50.
+Measured with the whole pipeline on the 160 videos of [falls.md](falls.md), 10 pictures per
+second. Nearly all show exactly one person the whole time:
 
-The turned copies also bring more false boxes: from 65 to 161 in 350 pictures when all
-are searched. The tracker hides those that do not last.
+| | Before: YOLOX-tiny, 416, upright and one turned side | Now |
+|---|---|---|
+| Nobody seen | 5.6 % of the pictures | **4.5 %** |
+| Nobody seen, in the videos with falls | 9.3 % | **6.3 %** |
+| More people seen than there are | 9.2 % | **0.8 %** |
+| Falls to the floor found | 61 of 66 | **63 of 66** |
+| Falls onto a bed found | 6 of 13 | 6 of 13 |
+| False fall alarms | 3 of 81 | **2 of 81** |
+
+The choice was made with a quarter of these videos. On the other three quarters, more people
+than there are were seen in 8.8 % of the pictures before, and in 0.9 % with a version that
+differs only in when unclear poses are looked at again.
+
+What is certain and what is not is treated differently: below 0.45 (`sure_thres`) a find is
+doubtful. It can continue a known person, but not start a new one, unless the pose is clear.
+Below 0.2 (`conf_thres`) nothing is reported.
+
+Single pictures of the same videos (399), without following anybody:
+
+| Detector | Person found, upright and one turned side | Something else taken for a person |
+|---|---|---|
+| YOLOX-tiny, 416 | 83 % | 6.3 % |
+| YOLOX-s, 416 | 84 % | 1.3 % |
+| **YOLOX-s, 512** | **88 %** | **1.0 %** |
 
 ## Joints
 
@@ -39,8 +62,8 @@ background places count as a person, and about 10 % of turned people are lost.
 
 ## Speed
 
-On 4 virtual cores of a cloud server, one picture takes about 87 ms to find people,
-turned copy included, and 19 ms for the joints of two people on average.
+On 4 virtual cores of a cloud server, one look of the detector takes about 66 ms, and the
+joints about 8 ms for each person.
 
 ## Other pose models that were tried
 

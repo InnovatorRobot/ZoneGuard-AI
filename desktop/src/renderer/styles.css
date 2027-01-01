@@ -788,6 +788,34 @@ input::placeholder {
   pointer-events: none;
 }
 
+/* Mint, so that the body cannot be mistaken for the white lines of zones. */
+.pose .edge {
+  stroke: #0d0f0c;
+  stroke-opacity: 0.5;
+}
+
+.pose .bone {
+  stroke: #8fe3ae;
+}
+
+.pose .joint {
+  fill: #fff;
+  stroke: #24513a;
+}
+
+/* A group, so that crossing lines do not add up. */
+.pose .unsure {
+  opacity: 0.55;
+}
+
+.pose.alarm .bone {
+  stroke: #ff5b50;
+}
+
+.pose.alarm .joint {
+  stroke: #8e1f17;
+}
+
 .person {
   position: absolute;
   border: 2px solid #fff;

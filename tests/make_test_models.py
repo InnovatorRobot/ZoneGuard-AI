@@ -42,7 +42,7 @@ def detector(folder, fail_when_bright=False, boxes=((192, 192, 80, 180, 1),), on
     only the upper left corner of the input counts.
     """
     # Like YOLOX: one row per cell, relative to the cell. These use the largest cells.
-    size, cell = 416, 32
+    size, cell = 512, 32
     cells = size // cell
     first = sum((size // small) ** 2 for small in (8, 16))
     rows, values = [], []
@@ -76,7 +76,7 @@ def detector(folder, fail_when_bright=False, boxes=((192, 192, 80, 180, 1),), on
             helper.make_node("Mul", ["people", "factor"], ["output"]),
         ],
         [info("images", [1, 3, size, size])],
-        [info("output", [1, 3549, 85])],
+        [info("output", [1, 5376, 85])],
         [
             const("start", np.int64([0, 0])),
             const("end", np.int64([16, 16] if only_corner else [size, size])),
@@ -87,12 +87,12 @@ def detector(folder, fail_when_bright=False, boxes=((192, 192, 80, 180, 1),), on
             const("one_by_one", np.int64([1, 1, 1])),
             const("is_class", np.float32([[[0] * 5 + [1] * 80]])),
             const("is_box", np.float32([[[1] * 5 + [0] * 80]])),
-            const("output_shape", np.int64([1, 3549, 85])),
+            const("output_shape", np.int64([1, 5376, 85])),
             const("indices", np.int64(indices)),
             const("values", np.float32(values).reshape(-1)),
         ],
     )
-    if not only_corner:
+    if not only_corner:  # which uses the built-in description
         without_turned_copy(folder)
 
 
@@ -101,7 +101,9 @@ def without_turned_copy(folder):
     path = os.path.join("models", "onnx", "detector.manifest.json")
     with open(os.path.join(os.path.dirname(DATA_DIR), "..", path), encoding="utf-8") as file:
         manifest = json.load(file)
+    manifest["architecture"] = "stand-in for tests"
     manifest["postprocessing"]["also_turned"] = 0
+    del manifest["note"]
     target = os.path.join(DATA_DIR, folder, "detector.manifest.json")
     with open(target, "w", encoding="utf-8") as file:
         json.dump(manifest, file, indent=2)

@@ -42,6 +42,9 @@ class PoseEstimator
     /**
      * Returns one pose per detection: the joints the manifest keeps, then the neck
      * between the shoulders. A pose is empty when the model fails.
+     *
+     * People who are hard to recognise are looked at again as if they were lying to the
+     * left or to the right, because the model learned mostly from upright people.
      */
     Poses estimate(cv::Mat const& bgr, Detections const& detections);
 
@@ -55,6 +58,8 @@ class PoseEstimator
     bool lastRunFailed() const { return last_run_failed_; }
 
  private:
+    Poses look(cv::Mat const& bgr, Detections const& detections);
+
     Ort::Env env_;
     Ort::SessionOptions session_options_;
     std::unique_ptr<Ort::Session> session_;

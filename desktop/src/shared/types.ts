@@ -37,6 +37,8 @@ export interface Person {
   w: number;
   h: number;
   alarm: boolean;
+  /** x, y and certainty: nose, left and right shoulder, elbow, wrist, hip, knee, ankle; the neck. */
+  joints: [number, number, number][];
 }
 
 export interface FrameDetails {
@@ -176,6 +178,8 @@ export interface SharedState {
   /** Whether this computer can show desktop notifications. */
   notifications: boolean;
   theme: ThemeChoice;
+  /** Whether the pose is drawn on the bodies. */
+  showPose: boolean;
 }
 
 /** Everything the windows show, except the pictures. */
@@ -199,6 +203,7 @@ export interface Command {
   setZones: [cameraId: number, zones: Zone[]];
   setSettings: [settings: Partial<Settings>];
   setTheme: [theme: ThemeChoice];
+  setShowPose: [show: boolean];
   acknowledge: [];
   markFalseAlarm: [id: number, falseAlarm: boolean];
   setHistory: [choice: Partial<HistoryChoice>];

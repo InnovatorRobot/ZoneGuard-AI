@@ -12,9 +12,10 @@ test('a file from before there were several cameras has one', () => {
   const path = join(folder, 'window.json');
   writeFileSync(path, '{"theme":"dark"}');
   const prefs = loadPrefs(path);
-  expect(prefs).toMatchObject({ theme: 'dark', cameras: [{ id: 1, name: 'Camera 1' }], nextCameraId: 2 });
+  expect(prefs).toMatchObject({ theme: 'dark', showPose: true, cameras: [{ id: 1, name: 'Camera 1' }], nextCameraId: 2 });
   prefs.cameras.push({ id: 4, name: 'Hallway' });
   prefs.nextCameraId = 9;
+  prefs.showPose = false;
   savePrefs(path, prefs);
   expect(loadPrefs(path)).toEqual(prefs);
   expect(loadPrefs(join(folder, 'missing.json')).cameras).toHaveLength(1);

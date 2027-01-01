@@ -20,6 +20,7 @@ export interface SavedCamera {
 /** What only this app needs. Zones and settings are saved by the engine. */
 export interface Prefs {
   theme: ThemeChoice;
+  showPose: boolean;
   history: HistoryChoice;
   phone: PhoneChoice;
   cameras: SavedCamera[];
@@ -75,6 +76,7 @@ export function loadPrefs(path: string): Prefs {
     const [main, mini] = [boundsFrom(saved.main), boundsFrom(saved.mini)];
     return {
       theme: isTheme(saved.theme) ? saved.theme : 'auto',
+      showPose: saved.showPose !== false,
       history: historyFrom(saved.history),
       phone: phoneFrom(saved.phone),
       cameras,
@@ -86,6 +88,7 @@ export function loadPrefs(path: string): Prefs {
     // The first start, or a damaged file.
     return {
       theme: 'auto',
+      showPose: true,
       history: historyFrom(undefined),
       phone: phoneFrom(undefined),
       cameras: camerasFrom(undefined),

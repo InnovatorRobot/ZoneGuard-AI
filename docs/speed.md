@@ -35,18 +35,19 @@ and nothing moves, the detector only looks twice a second instead of at every pi
 
 Pictures per second of each camera, with the current models:
 
-| Cameras | Now | Without this saving |
+| Cameras | Pictures per second | Without this saving |
 |---|---|---|
-| 1 empty room | 24 | 11 |
+| 1 empty room | 23 | 11 |
 | 2 empty rooms | 23 | 8 |
-| 4 empty rooms | 22 to 24 | 3 to 6 |
+| 4 empty rooms | 20 to 22 | 3 to 6 |
+| 1 room with 1 person | 11 | 11 |
 | 1 room with 3 people | 9 | 9 |
-| 1 room with 3 people, 1 empty | 9 and 22 | not measured |
-| 1 room with 3 people, 3 empty | **6** and 19 to 20 | not measured |
-| 2 rooms with 3 people, 2 empty | **5** and 19 to 20 | not measured |
+| 1 room with 3 people, 1 empty | just below 8, and 21 | not measured |
+| 1 room with 3 people, 3 empty | **5** and 19 to 20 | not measured |
+| 2 rooms with 1 person | **6 to 7** | not measured |
 
 Measured once for 7 seconds each on 4 virtual cores, with complete engines playing 1280x720
-videos at 25 pictures per second. Bold is below the 8 that are needed. Each engine needs
+videos at 25 pictures per second. Bold is clearly below the 8 that are needed. Each engine needs
 about 250 MB of memory.
 
 **No fall is missed because of it**, as far as tested: 43 recorded falls, each put after 4

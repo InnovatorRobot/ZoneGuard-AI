@@ -16,8 +16,8 @@ cv::Size const kSize{160, 90};
 constexpr double kMinDifference{10.0};
 constexpr std::int32_t kMinChangedPoints{3};
 
-// Looks in a row without anybody. The detector searches turned copies of the picture
-// to the left and to the right in turn, so this is twice each.
+// Looks in a row without anybody. The detector searches one side of the picture at a
+// time, and these are all of them.
 constexpr std::int32_t kMinEmptyLooks{4};
 }  // namespace
 

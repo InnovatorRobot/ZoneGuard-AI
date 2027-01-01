@@ -78,6 +78,7 @@ export class Store {
     alerts: Alert[],
     phone: PhoneChoice,
     cameras: { id: number; name: string }[],
+    showPose: boolean,
     private readonly events: StoreEvents,
   ) {
     // From the time, so a number is not used again even if the history was lost.
@@ -101,6 +102,7 @@ export class Store {
       phoneStatus: { problem: '', sentAt: 0 },
       notifications,
       theme,
+      showPose,
     };
   }
 
@@ -380,6 +382,10 @@ export class Store {
   setSettings(settings: Partial<AppState['settings']>): void {
     // The first one checks and answers them, and the others follow.
     this.events.command(this.state.cameras[0]!.id, { type: 'setSettings', settings });
+  }
+
+  setShowPose(showPose: boolean): void {
+    this.set({ showPose });
   }
 
   setTheme(theme: ThemeChoice): void {

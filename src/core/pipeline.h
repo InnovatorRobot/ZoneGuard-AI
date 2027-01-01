@@ -35,6 +35,7 @@ struct Person
     std::int32_t trackId{-1};
     cv::Rect2f box{};  // relative to the frame, so 0 to 1 while fully in view
     bool alarm{false};  // fallen or long on the ground in a monitored area
+    PoseKeypoints joints{};  // relative to the frame like the box, in the order of `Pose`
 };
 
 /**

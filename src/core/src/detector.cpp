@@ -57,6 +57,13 @@ Detections nonMaxSuppression(Detections candidates, float nmsThreshold)
     }
     return kept;
 }
+
+// Most people are upright, so that side comes twice.
+constexpr std::array<Side, 4> kRound{
+    Side::Upright, Side::Clockwise, Side::Upright, Side::Counterclockwise};
+
+// While somebody is found from one side, every fourth picture is searched from another.
+constexpr std::size_t kOtherSideEvery{4U};
 }  // namespace
 
 Detector::Detector() : env_(ORT_LOGGING_LEVEL_WARNING, "zoneguard-detector")
@@ -92,6 +99,7 @@ void Detector::load(std::string const& onnxPath)
                       describe(output));
     }
     conf_threshold_ = static_cast<float>(manifest.number("postprocessing.conf_thres", 0.0, 1.0));
+    sure_threshold_ = static_cast<float>(manifest.number("postprocessing.sure_thres", 0.0, 1.0));
     nms_threshold_  = static_cast<float>(manifest.number("postprocessing.nms_thres", 0.0, 1.0));
     also_turned_    = manifest.integer("postprocessing.also_turned", 0, 1) == 1;
     input_size_     = static_cast<std::int32_t>(input[2]);
@@ -111,29 +119,47 @@ Detections Detector::detect(cv::Mat const& bgr)
         return {};
     }
 
+    Side const side{chooseSide()};
     Detections found{};
-    look(bgr, found);
-    if (also_turned_ && !last_run_failed_)
+    look(turned(bgr, side), found);
+    bool isSure{false};
+    for (Detection& person : found)
     {
-        // Left and right take turns to save time. The tracker keeps people meanwhile.
-        turn_clockwise_ = !turn_clockwise_;
-        cv::Mat turned{};
-        cv::rotate(bgr,
-                   turned,
-                   turn_clockwise_ ? cv::ROTATE_90_CLOCKWISE : cv::ROTATE_90_COUNTERCLOCKWISE);
-        Detections lying{};
-        look(turned, lying);
-        float const width{static_cast<float>(bgr.cols)};
-        float const height{static_cast<float>(bgr.rows)};
-        for (Detection const& box : lying)
-        {
-            found.push_back(
-                turn_clockwise_
-                    ? Detection{box.y1, height - box.x2, box.y2, height - box.x1, box.score}
-                    : Detection{width - box.y2, box.x1, width - box.y1, box.x2, box.score});
-        }
+        person = movedBox(person, [&](cv::Point2f const& corner) {
+            return turnedBack(corner, bgr.size(), side);
+        });
+        person.doubtful = person.score < sure_threshold_;
+        isSure          = isSure || !person.doubtful;
+    }
+    if (isSure)
+    {
+        good_side_     = side;
+        has_good_side_ = true;
+    }
+    else if (side == good_side_)
+    {
+        has_good_side_ = false;
     }
     return nonMaxSuppression(std::move(found), nms_threshold_);
+}
+
+Side Detector::chooseSide()
+{
+    if (!also_turned_)
+    {
+        return Side::Upright;
+    }
+    ++pictures_;
+    if (has_good_side_ && pictures_ % kOtherSideEvery != 0U)
+    {
+        return good_side_;
+    }
+    Side side{};
+    do
+    {
+        side = kRound[next_side_++ % kRound.size()];
+    } while (has_good_side_ && side == good_side_);
+    return side;
 }
 
 void Detector::look(cv::Mat const& bgr, Detections& found)

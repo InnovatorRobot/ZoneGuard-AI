@@ -24,6 +24,7 @@ export {
   Move,
   Pencil,
   Pentagon,
+  PersonStanding,
   PictureInPicture2,
   Play,
   Plus,

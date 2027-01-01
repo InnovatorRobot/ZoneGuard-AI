@@ -1,7 +1,8 @@
 # How the detector limits were chosen
 
 > These numbers are from the earlier YOLO11n detector. For the current one see
-> [models.md](models.md). It kept both limits.
+> [models.md](models.md). It kept both limits, and uses less certain finds only for people it
+> already follows.
 
 The detector can draw several boxes around one person. `nms_thres` in
 `models/onnx/detector.manifest.json` says how much two boxes may overlap before the weaker one is

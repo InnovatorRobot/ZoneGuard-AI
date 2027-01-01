@@ -13,7 +13,7 @@ namespace Engine
 {
 namespace
 {
-constexpr int kProtocolVersion{7};
+constexpr int kProtocolVersion{8};
 constexpr std::size_t kMaxZones{100};
 
 std::string const kStopped{"stopped"};
@@ -28,6 +28,12 @@ std::string trimmed(std::string const& text)
     return first == std::string::npos
                ? ""
                : text.substr(first, text.find_last_not_of(spaces) - first + 1);
+}
+
+/** Four digits are enough for a position in a picture, and make shorter messages. */
+double shortened(float value)
+{
+    return std::round(static_cast<double>(value) * 10000.0) / 10000.0;
 }
 
 double limited(Json const& object, char const* key, double current, double low, double high)
@@ -90,12 +96,18 @@ Engine::Engine(MessageWriter::Sink sink,
         Json list = Json::array();
         for (Core::Person const& person : people)
         {
+            Json joints = Json::array();
+            for (Core::PoseKeypoint const& joint : person.joints)
+            {
+                joints.push_back(Json::array({shortened(joint.x), shortened(joint.y), shortened(joint.score)}));
+            }
             list.push_back({{"id", person.trackId},
                             {"x", person.box.x},
                             {"y", person.box.y},
                             {"w", person.box.width},
                             {"h", person.box.height},
-                            {"alarm", person.alarm}});
+                            {"alarm", person.alarm},
+                            {"joints", joints}});
         }
         writer_.sendFrame(frame,
                           {{"width", frame.cols},

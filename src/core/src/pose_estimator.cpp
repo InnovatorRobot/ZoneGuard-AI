@@ -7,6 +7,7 @@
 
 #include "core/planes.h"
 #include "core/session.h"
+#include "core/turned.h"
 
 namespace ZoneGuardAI
 {
@@ -22,6 +23,9 @@ constexpr float kCropScale{1.25F};
 // Average and spread of each colour in the training pictures; blue, green, red.
 cv::Scalar const kMean{103.53, 116.28, 123.675};
 cv::Scalar const kSpread{57.375, 57.12, 58.395};
+
+// With a lower average certainty, a person is looked at from other sides too.
+constexpr float kUnclearScore{0.3F};
 
 struct Peak
 {
@@ -113,6 +117,52 @@ void PoseEstimator::load(std::string const& onnxPath)
 Poses PoseEstimator::estimate(cv::Mat const& bgr, Detections const& detections)
 {
     last_run_failed_ = false;
+    Poses poses{look(bgr, detections)};
+
+    std::vector<std::size_t> unclear{};
+    for (std::size_t i{0U}; i < poses.size(); ++i)
+    {
+        // Most doubtful finds are no people, so they are not worth the time.
+        if (poses[i].meanScore < kUnclearScore && !detections[i].doubtful)
+        {
+            unclear.push_back(i);
+        }
+    }
+    for (Side const side : {Side::Clockwise, Side::Counterclockwise})
+    {
+        if (unclear.empty() || last_run_failed_)
+        {
+            break;
+        }
+        Detections people{};
+        for (std::size_t const i : unclear)
+        {
+            people.push_back(movedBox(detections[i], [&](cv::Point2f const& corner) {
+                return turned(corner, bgr.size(), side);
+            }));
+        }
+        Poses const others{look(turned(bgr, side), people)};
+        for (std::size_t i{0U}; i < others.size(); ++i)
+        {
+            Pose& best{poses[unclear[i]]};
+            if (others[i].meanScore <= best.meanScore)
+            {
+                continue;
+            }
+            best = others[i];
+            for (PoseKeypoint& joint : best.keypoints)
+            {
+                cv::Point2f const place{turnedBack({joint.x, joint.y}, bgr.size(), side)};
+                joint.x = place.x;
+                joint.y = place.y;
+            }
+        }
+    }
+    return poses;
+}
+
+Poses PoseEstimator::look(cv::Mat const& bgr, Detections const& detections)
+{
     Poses poses(detections.size());
     if (!isLoaded() || bgr.empty() || detections.empty())
     {
