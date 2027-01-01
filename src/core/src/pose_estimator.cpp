@@ -122,7 +122,8 @@ Poses PoseEstimator::estimate(cv::Mat const& bgr, Detections const& detections)
     std::vector<std::size_t> unclear{};
     for (std::size_t i{0U}; i < poses.size(); ++i)
     {
-        if (poses[i].meanScore < kUnclearScore)
+        // Most doubtful finds are no people, so they are not worth the time.
+        if (poses[i].meanScore < kUnclearScore && !detections[i].doubtful)
         {
             unclear.push_back(i);
         }

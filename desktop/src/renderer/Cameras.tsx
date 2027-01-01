@@ -35,9 +35,9 @@ function drawBody(context: CanvasRenderingContext2D, person: Person): void {
   const { width, height } = context.canvas;
   const { bones } = skeletonOf(person, width, height);
   context.beginPath();
-  for (const [x1, y1, x2, y2] of bones) {
-    context.moveTo(x1, y1);
-    context.lineTo(x2, y2);
+  for (const { from, to } of bones) {
+    context.moveTo(...from);
+    context.lineTo(...to);
   }
   context.lineCap = 'round';
   // The picture is shown much smaller than it is.

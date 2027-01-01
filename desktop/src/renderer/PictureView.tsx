@@ -53,14 +53,26 @@ function Body(props: { person: Person; width: number; height: number; small: boo
   // Thinner for somebody far away, so that the body stays visible.
   const size = Math.max(person.w * width, person.h * height);
   const line = Math.max(small ? 1.2 : 1.8, Math.min(4, size / 90));
-  const path = bones.map(([x1, y1, x2, y2]) => `M${x1.toFixed(1)} ${y1.toFixed(1)}L${x2.toFixed(1)} ${y2.toFixed(1)}`).join('');
+  const place = ([x, y]: [number, number]) => `${x.toFixed(1)} ${y.toFixed(1)}`;
   return (
-    <g className={`body ${person.alarm ? 'alarm' : ''}`} strokeLinecap="round" fill="none">
-      <path d={path} className="edge" strokeWidth={line + 2.4} />
-      <path d={path} className="bone" strokeWidth={line} />
-      {joints.map(([x, y], index) => (
-        <circle key={index} cx={x} cy={y} r={line * 1.25} className="joint" strokeWidth={line * 0.55} />
-      ))}
+    <g className={`pose ${person.alarm ? 'alarm' : ''}`} strokeLinecap="round" fill="none">
+      {[false, true].map((sure) => {
+        const path = bones
+          .filter((bone) => bone.sure === sure)
+          .map(({ from, to }) => `M${place(from)}L${place(to)}`)
+          .join('');
+        return (
+          <g key={String(sure)} className={sure ? '' : 'unsure'}>
+            <path d={path} className="edge" strokeWidth={line + 2.4} />
+            <path d={path} className="bone" strokeWidth={line} />
+            {joints
+              .filter((joint) => joint.sure === sure)
+              .map(({ at: [x, y] }, index) => (
+                <circle key={index} cx={x} cy={y} r={line * 1.25} className="joint" strokeWidth={line * 0.55} />
+              ))}
+          </g>
+        );
+      })}
     </g>
   );
 }

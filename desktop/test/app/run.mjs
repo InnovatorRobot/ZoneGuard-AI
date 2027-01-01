@@ -149,7 +149,7 @@ try {
     cpSync(join(models, 'pose.onnx'), join(models, 'detector.onnx'));
     await open(models);
     await mode('lost');
-    await text('detector.manifest.json says 1 x 3 x 416 x 416');
+    await text('detector.manifest.json says 1 x 3 x 512 x 512');
     assert(await button('Start').isDisabled());
     await shot('wrong-model');
     await app.close();
@@ -187,15 +187,15 @@ try {
   });
 
   await step('the pose is drawn on the body, and can be switched off', async () => {
-    await page.locator('.body.alarm .bone').waitFor({ state: 'attached' });
-    assert((await page.locator('.body').first().locator('.joint').count()) >= 10);
+    await page.locator('.pose.alarm .bone').last().waitFor({ state: 'attached' });
+    assert((await page.locator('.pose').first().locator('.joint').count()) >= 10);
     await shot('pose');
     await button('Settings').click();
     const pose = page.getByRole('switch', { name: 'Show the body pose' });
     await pose.click();
-    await eventually(async () => (await page.locator('.body').count()) === 0, 'no pose');
+    await eventually(async () => (await page.locator('.pose').count()) === 0, 'no pose');
     await pose.click();
-    await page.locator('.body').first().waitFor({ state: 'attached' });
+    await page.locator('.pose').first().waitFor({ state: 'attached' });
     await button('Close settings').click();
   });
 

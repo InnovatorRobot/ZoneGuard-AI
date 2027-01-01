@@ -18,21 +18,37 @@ const BONES = [
 ] as const;
 const NECK = 13;
 
-/** Less certain joints are guesses, mostly of hidden parts of the body. */
-export const MIN_CERTAINTY = 0.3;
+/** Less certain joints are drawn paler: mostly hidden parts, or somebody in a rare position. */
+const SURE = 0.3;
+/** Below this it is a mere guess and not drawn. */
+const MIN_CERTAINTY = 0.2;
+
+interface Part {
+  sure: boolean;
+}
 
 export interface Skeleton {
-  /** From, to: x1, y1, x2, y2. */
-  bones: [number, number, number, number][];
-  joints: [number, number][];
+  bones: (Part & { from: [number, number]; to: [number, number] })[];
+  joints: (Part & { at: [number, number] })[];
 }
 
 /** What to draw of a person on a picture of this size. */
 export function skeletonOf({ joints }: Person, width: number, height: number): Skeleton {
-  const sure = joints.map(([, , certainty]) => certainty >= MIN_CERTAINTY);
-  const at = (index: number): [number, number] => [joints[index]![0] * width, joints[index]![1] * height];
+  const places = joints.map(([x, y, certainty]) => ({
+    at: [x * width, y * height] as [number, number],
+    sure: certainty >= SURE,
+    known: certainty >= MIN_CERTAINTY,
+  }));
   return {
-    bones: BONES.filter(([from, to]) => sure[from] && sure[to]).map(([from, to]) => [...at(from), ...at(to)]),
-    joints: joints.flatMap((_, index) => (sure[index] && index !== NECK ? [at(index)] : [])),
+    bones: BONES.flatMap(([a, b]) => {
+      const [from, to] = [places[a], places[b]];
+      return from?.known && to?.known ? [{ from: from.at, to: to.at, sure: from.sure && to.sure }] : [];
+    }),
+    // A single point without a line would say nothing.
+    joints: places.flatMap(({ at, sure, known }, index) =>
+      known && index !== NECK && BONES.some(([a, b]) => (a === index && places[b]?.known) || (b === index && places[a]?.known))
+        ? [{ at, sure }]
+        : [],
+    ),
   };
 }

@@ -789,25 +789,30 @@ input::placeholder {
 }
 
 /* Mint, so that the body cannot be mistaken for the white lines of zones. */
-.body .edge {
+.pose .edge {
   stroke: #0d0f0c;
   stroke-opacity: 0.5;
 }
 
-.body .bone {
+.pose .bone {
   stroke: #8fe3ae;
 }
 
-.body .joint {
+.pose .joint {
   fill: #fff;
   stroke: #24513a;
 }
 
-.body.alarm .bone {
+/* A group, so that crossing lines do not add up. */
+.pose .unsure {
+  opacity: 0.55;
+}
+
+.pose.alarm .bone {
   stroke: #ff5b50;
 }
 
-.body.alarm .joint {
+.pose.alarm .joint {
   stroke: #8e1f17;
 }
 

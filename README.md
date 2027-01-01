@@ -143,8 +143,8 @@ where you name and remove them.
   be opened by itself, because passwords are never saved.
 
 Every room with people in it needs computing time; empty, quiet rooms need little. The 4-core
-server used for testing manages four quiet cameras, or one room with three people and one
-quiet camera, see [docs/speed.md](docs/speed.md#several-cameras). The app warns when a
+server used for testing manages four quiet cameras, or one room with people and one quiet
+camera, see [docs/speed.md](docs/speed.md#several-cameras). The app warns when a
 camera is too slow.
 
 ## Alerts and lost cameras
@@ -208,7 +208,7 @@ as an alarm button.
   visible people, a head outside the picture, poor light and unusual camera angles.
 - It can take things for people, for example clothes on a hook.
 - It can raise false alarms, for example when somebody exercises or plays on the floor.
-- In 160 test videos it found 61 of 66 acted falls to the floor, with 3 false fall alarms in 81
+- In 160 test videos it found 63 of 66 acted falls to the floor, with 2 false fall alarms in 81
   everyday videos. Its limits were chosen with the same videos, so expect less, see
   [docs/falls.md](docs/falls.md). **Real falls and false alarms per day have not been measured**
   ([#12](https://github.com/InnovatorRobot/ZoneGuard-AI/issues/12)).

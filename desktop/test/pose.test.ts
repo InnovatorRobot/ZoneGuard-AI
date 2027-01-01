@@ -11,16 +11,24 @@ test('a whole body has 13 lines and 13 points, in pixels', () => {
   const { bones, joints } = skeletonOf(person(all()), 1000, 500);
   expect(bones).toHaveLength(13);
   expect(joints).toHaveLength(13); // the neck only connects
-  expect(bones[0]!.map(Math.round)).toEqual([0, 0, 130, 130]); // head to neck
-  expect(joints[12]!.map(Math.round)).toEqual([120, 120]);
+  expect(bones[0]!.from).toEqual([0, 0]); // head to neck
+  expect(bones[0]!.to.map(Math.round)).toEqual([130, 130]);
+  expect(joints[12]!.at.map(Math.round)).toEqual([120, 120]);
+  expect([...bones, ...joints].every(({ sure }) => sure)).toBe(true);
 });
 
-test('joints that are only a guess are not drawn, nor the lines to them', () => {
+test('a guess is not drawn, and what is not certain is marked', () => {
   const joints = all();
-  joints[11] = [0.5, 0.5, 0.1]; // the left ankle is hidden
+  joints[11] = [0.5, 0.5, 0.05]; // the left ankle is hidden
+  joints[5] = [0.5, 0.5, 0.25]; // the left wrist is hard to see
   const body = skeletonOf(person(joints), 100, 100);
   expect(body.bones).toHaveLength(12);
   expect(body.joints).toHaveLength(12);
-  expect(skeletonOf(person(all(0.1)), 100, 100)).toEqual({ bones: [], joints: [] });
+  expect(body.bones.filter(({ sure }) => !sure)).toHaveLength(1);
+  expect(body.joints.filter(({ sure }) => !sure)).toHaveLength(1);
+  expect(skeletonOf(person(all(0.05)), 100, 100)).toEqual({ bones: [], joints: [] });
+  const lonely = all(0.05);
+  lonely[12] = [0.5, 0.5, 0.9]; // a foot without a leg
+  expect(skeletonOf(person(lonely), 100, 100).joints).toEqual([]);
   expect(skeletonOf(person([]), 100, 100)).toEqual({ bones: [], joints: [] });
 });
